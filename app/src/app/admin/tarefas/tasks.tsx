@@ -41,19 +41,19 @@ export default function Tasks({ open, done }: { open: TaskRow[]; done: TaskRow[]
           ? <button onClick={() => toggle(t.id, false)} className="grid h-5 w-5 shrink-0 place-items-center rounded-full" style={{ background: "var(--ok)", color: "#04170d" }} aria-label={`Reabrir: ${t.text}`}><Check size={12} strokeWidth={3} /></button>
           : <button onClick={() => toggle(t.id, true)} className="h-5 w-5 shrink-0 rounded-full border-2 transition-colors hover:bg-[var(--brand-soft)]" style={{ borderColor: "var(--line-2)" }} aria-label={`Concluir: ${t.text}`} />}
         <div className="min-w-0 flex-1">
-          <div className={cx("truncate text-[14px] font-semibold", finished && "line-through")}>{t.text}</div>
+          <div className={cx("line-clamp-2 break-words text-[14px] font-semibold", finished && "line-through")}>{t.text}</div>
           {t.leadId && <Link href={`/admin/pipeline?lead=${t.leadId}`} className="a-muted text-xs hover:underline">{t.leadName}</Link>}
         </div>
-        {t.pool && !finished && <><Chip tone="ok" title="Ninguém pegou ainda: concluir, pegar ou responder o cliente faz dele seu">Disponível</Chip><button onClick={() => t.leadId && claim(t.leadId)} className="a-btn a-btn-sm">Pegar</button></>}
-        {dl && <Chip tone={dl.late ? "bad" : dl.today ? "warn" : undefined}>{dl.text}</Chip>}
+        {t.pool && !finished && <><span className="shrink-0"><Chip tone="ok" title="Ninguém pegou ainda: concluir, pegar ou responder o cliente faz dele seu">Disponível</Chip></span><button onClick={() => t.leadId && claim(t.leadId)} className="a-btn a-btn-sm shrink-0">Pegar</button></>}
+        {dl && <span className="shrink-0"><Chip tone={dl.late ? "bad" : dl.today ? "warn" : undefined}>{dl.text}</Chip></span>}
         {!finished && <button onClick={() => del(t.id)} className="a-icon-btn h-8 w-8" aria-label="Excluir"><Trash2 size={15} /></button>}
       </li>
     );
   };
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
-      <div className="grid content-start gap-5">
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid min-w-0 content-start gap-5">
         {err && <p className="text-[13px]" style={{ color: "var(--bad)" }} role="alert">{err}</p>}
         {groups.length === 0 && <div className="a-card"><Empty icon={<CheckCircle2 size={20} />} title="Nenhuma tarefa pendente" hint="Quando você agendar um retorno em um lead, ele aparece aqui." /></div>}
         {groups.map((g) => (
