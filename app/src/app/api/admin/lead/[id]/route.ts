@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { leadValue } from "@/lib/crm";
 import { phoneVariants } from "@/lib/phone";
-import { leadWhere, chatWhere, taskWhere, isSeller } from "@/lib/seller-scope";
+import { leadWhere, POOL_STATUS, isSeller } from "@/lib/seller-scope";
 
 // Ficha completa do lead: dados, linha do tempo, tarefas, conversa e (se já for sócio) o título.
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -26,7 +26,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     : null;
   const chat = lead.chats[0];
   return NextResponse.json({
-    lead: { id: lead.id, name: lead.name, phone: lead.phone, email: lead.email, source: lead.source, status: lead.status, interest: lead.interest, valueCents: lead.valueCents, value: leadValue(lead), lostReason: lead.lostReason, temperature: lead.temperature, ownerId: lead.ownerId, createdAt: lead.createdAt, notes: lead.notes },
+    lead: { pool: isSeller(me) && !lead.sellerId && POOL_STATUS.includes(lead.status), id: lead.id, name: lead.name, phone: lead.phone, email: lead.email, source: lead.source, status: lead.status, interest: lead.interest, valueCents: lead.valueCents, value: leadValue(lead), lostReason: lead.lostReason, temperature: lead.temperature, ownerId: lead.ownerId, createdAt: lead.createdAt, notes: lead.notes },
     activities: lead.activities.map((a) => ({ id: a.id, kind: a.kind, text: a.text, at: a.createdAt, by: a.authorId ? name.get(a.authorId) ?? null : null })),
     tasks: lead.tasks.map((t) => ({ id: t.id, text: t.text, dueAt: t.dueAt, doneAt: t.doneAt })),
     chat: chat ? { id: chat.id, channel: chat.channel, takeover: chat.humanTakeover, messages: chat.messages.slice().reverse().map((m) => ({ role: m.role, content: m.content, at: m.createdAt, media: m.media })) } : null,

@@ -12,7 +12,7 @@ import MsgBody from "../msg-body";
 import type { LeadCard, Staff, Stage } from "./kanban";
 
 type Detail = {
-  lead: { id: string; name: string | null; phone: string | null; email: string | null; source: string; status: Stage; interest: string | null; valueCents: number | null; value: number; lostReason: string | null; temperature?: string | null; ownerId: string | null; createdAt: string; notes: string | null };
+  lead: { pool?: boolean; id: string; name: string | null; phone: string | null; email: string | null; source: string; status: Stage; interest: string | null; valueCents: number | null; value: number; lostReason: string | null; temperature?: string | null; ownerId: string | null; createdAt: string; notes: string | null };
   activities: { id: string; kind: string; text: string; at: string; by: string | null }[];
   tasks: { id: string; text: string; dueAt: string | null; doneAt: string | null }[];
   chat: { id: string; channel: string; takeover: boolean; messages: { role: string; content: string; at: string; media?: { id: string; kind: string } | null }[] } | null;
@@ -115,6 +115,11 @@ export default function LeadDrawer({ id, staff, meId, onClose, onChanged, onMove
         </nav>
 
         <div className="scroll-thin flex-1 overflow-y-auto px-5 py-5">
+          {L?.pool && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] px-3 py-3 text-[13px]" style={{ background: "var(--brand-soft)" }}>
+              <span>Este cliente está <b>disponível para todos os vendedores</b>. Ao pegar, ele passa a ser seu (e some para os outros).</span>
+              <button className="a-btn a-btn-primary a-btn-sm" disabled={busy} onClick={async () => { setBusy(true); const r = await call(`/api/admin/lead/${id}/claim`, "POST"); setBusy(false); if (r.ok) { setErr(""); onChanged({ pool: false }); void load(); onRefresh(); } else setErr(r.error || "Erro"); }}>Pegar este cliente</button>
+            </div>)}
           {err && <p className="mb-4 rounded-[10px] px-3 py-2 text-[13px]" style={{ background: "rgb(242 100 92 / .1)", color: "var(--bad)" }} role="alert">{err}</p>}
           {!d && !err && <div className="grid gap-3"><div className="a-skel h-10" /><div className="a-skel h-10" /><div className="a-skel h-24" /></div>}
 

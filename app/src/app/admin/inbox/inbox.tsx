@@ -12,7 +12,7 @@ import { splitEpisodes } from "@/lib/episodes";
 
 type Row = { id: string; channel: string; name: string; phone: string | null; snippet: string; lastRole: string; lastAt: string; takeover: boolean; escalated: boolean; unseen: boolean; needs: boolean; leadId: string | null };
 type Msg = { id: string; role: string; content: string; at: string; media?: { id: string; kind: string } | null };
-type Thread = { id: string; channel: string; phone: string | null; takeover: boolean; name: string; messages: Msg[]; lead: { id: string; name: string | null; status: string; interest: string | null; value: number; email: string | null; tasks: { id: string; text: string; dueAt: string | null }[] } | null; member: { number: string; status: string } | null };
+type Thread = { id: string; channel: string; phone: string | null; takeover: boolean; name: string; messages: Msg[]; lead: { pool?: boolean; id: string; name: string | null; status: string; interest: string | null; value: number; email: string | null; tasks: { id: string; text: string; dueAt: string | null }[] } | null; member: { number: string; status: string } | null };
 
 const FILTERS: [string, string][] = [["all", "Todas"], ["need", "Precisam de você"], ["human", "Atendimento humano"], ["ai", "Pérola"]];
 const hm = (d: string) => new Date(d).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
@@ -51,10 +51,16 @@ export default function Inbox({ initialId }: { initialId: string | null }) {
   const pick = (id: string | null) => { setSel(id); setErr(""); setText(""); router.replace(id ? `/admin/inbox?c=${id}` : "/admin/inbox", { scroll: false }); };
   const needCount = rows?.filter((r) => r.needs).length ?? 0;
 
+  async function claim() {
+    if (!th?.lead) return;
+    const r = await fetch(`/api/admin/lead/${th.lead.id}/claim`, { method: "POST" });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); setErr(j.error || "Não foi possível pegar o cliente."); void loadRows(); return; }
+    setErr(""); await loadThread(th.id); void loadRows();
+  }
   async function post(body: object) {
     if (!th) return false;
     const r = await fetch("/api/admin/takeover", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: th.id, ...body }) });
-    if (!r.ok) { setErr("Não foi possível concluir. Tente de novo."); return false; }
+    if (!r.ok) { const j = await r.json().catch(() => ({})); setErr(r.status === 409 && j.error ? j.error : "Não foi possível concluir. Tente de novo."); return false; }
     setErr(""); await loadThread(th.id); void loadRows(); return true;
   }
   async function send() {
@@ -100,6 +106,11 @@ export default function Inbox({ initialId }: { initialId: string | null }) {
           <div className="grid flex-1 content-start gap-3 p-6"><div className="a-skel h-10 w-64" /><div className="a-skel ml-auto h-12 w-72" /><div className="a-skel h-12 w-56" /></div>
         ) : (
           <>
+            {th.lead?.pool && (
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-[13px]" style={{ background: "var(--brand-soft)" }}>
+                <span>Cliente <b>disponível para todos os vendedores</b>. Responder, anotar ou pegar faz dele seu.</span>
+                <button className="a-btn a-btn-primary a-btn-sm" onClick={claim}>Pegar este cliente</button>
+              </div>)}
             <header className="flex flex-wrap items-center gap-3 border-b px-4 py-3" style={{ borderColor: "var(--line)" }}>
               <button onClick={() => pick(null)} className="a-icon-btn lg:hidden" aria-label="Voltar para a lista"><ArrowLeft size={19} /></button>
               <Avatar name={th.name} size={38} />

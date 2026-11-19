@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { sendText } from "@/lib/conextbot";
 import { chatWhere } from "@/lib/seller-scope";
+import { claimLead } from "@/lib/sellers";
 
 // Leo assume / devolve a conversa para a IA, ou responde manualmente pelo painel.
 export async function POST(req: Request) {
@@ -14,6 +15,7 @@ export async function POST(req: Request) {
   const s = await db.chatSession.findFirst({ where: { id: b.data.sessionId, ...chatWhere(me) } });
   if (!s) return NextResponse.json({ error: "not found" }, { status: 404 });
   // Quem responde à mão assume a conversa (a IA para de responder até alguém devolver).
+  if (s.leadId && (b.data.text || b.data.takeover === true)) { const cl = await claimLead(me, s.leadId); if (!cl.ok) return NextResponse.json({ error: cl.error }, { status: cl.status }); } // responder = chamar o lead = pegar
   const takeover = b.data.takeover ?? (b.data.text ? true : undefined);
   if (takeover !== undefined) await db.chatSession.update({ where: { id: s.id }, data: { humanTakeover: takeover, adminSeenAt: new Date() } });
   if (b.data.text) {

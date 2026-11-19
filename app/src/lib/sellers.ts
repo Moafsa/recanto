@@ -7,6 +7,7 @@ import { asaas } from "./asaas";
 import { getConfig } from "./config";
 import { brl } from "./park";
 import { phoneVariants } from "./phone";
+import { logActivity } from "./crm";
 import { brtDate, brtHour } from "./time";
 
 export const SELLER_COOKIE = "rl_seller";
@@ -233,4 +234,20 @@ export async function ensureSellerUser(seller: { id: string; name: string; userI
   const u = await db.user.create({ data: { name: seller.name, role: "SELLER" } }); // sem telefone/e-mail: não se mistura com cadastro de sócio
   await db.seller.update({ where: { id: seller.id }, data: { userId: u.id } });
   return u.id;
+}
+
+/** Vendedor pega um lead do pool (atômico: quem chega primeiro leva). Para ADMIN/STAFF não faz nada. */
+export async function claimLead(me: { id: string; role: string; name: string | null; sellerId: string | null }, leadId: string): Promise<{ ok: true; claimed: boolean } | { ok: false; error: string; status: number }> {
+  if (me.role !== "SELLER" || !me.sellerId) return { ok: true, claimed: false };
+  const lead = await db.lead.findUnique({ where: { id: leadId } });
+  if (!lead) return { ok: false, error: "Lead não encontrado", status: 404 };
+  if (lead.sellerId === me.sellerId) return { ok: true, claimed: false };
+  if (lead.sellerId) return { ok: false, error: "Este cliente já é de outro vendedor.", status: 409 };
+  const r = await db.lead.updateMany({ where: { id: leadId, sellerId: null }, data: { sellerId: me.sellerId } });
+  if (r.count === 0) return { ok: false, error: "Este lead acabou de ser pego por outro vendedor.", status: 409 };
+  // o cadastro (login) com o mesmo telefone/e-mail também fica dele, para a comissão das compras futuras
+  const ors = [lead.phone ? { phone: { in: phoneVariants(lead.phone) } } : null, lead.email ? { email: lead.email.toLowerCase() } : null].filter(Boolean) as object[];
+  if (ors.length) await db.user.updateMany({ where: { sellerId: null, role: "MEMBER", OR: ors }, data: { sellerId: me.sellerId } });
+  await logActivity(leadId, "SYSTEM", `Lead pego pelo vendedor ${me.name ?? ""}.`.replace(" .", "."), me.id);
+  return { ok: true, claimed: true };
 }

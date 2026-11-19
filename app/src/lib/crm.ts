@@ -1,4 +1,4 @@
-import { taskWhere, chatWhere } from "./seller-scope";
+import { taskWhere, chatMineWhere } from "./seller-scope";
 // Camada de dados do CRM: indicadores do painel, valor de negócio e linha do tempo dos leads.
 import { db, promoSlots } from "./db";
 import { TITLE_PLAN } from "./park";
@@ -141,7 +141,7 @@ export async function badgeCounts(me?: import("./session").SessionUser) {
   const [tasks, sessions] = await Promise.all([
     db.task.count({ where: { doneAt: null, dueAt: { lte: now }, ...(me ? taskWhere(me) : {}) } }),
     db.chatSession.findMany({
-      where: { AND: [{ updatedAt: { gt: new Date(now.getTime() - 14 * DAY) }, OR: [{ humanTakeover: true }, { lead: { is: { status: "NEGOTIATING", notes: { startsWith: "Escalado" } } } }] }, me ? chatWhere(me) : {}] },
+      where: { AND: [{ updatedAt: { gt: new Date(now.getTime() - 14 * DAY) }, OR: [{ humanTakeover: true }, { lead: { is: { status: "NEGOTIATING", notes: { startsWith: "Escalado" } } } }] }, me ? chatMineWhere(me) : {}] },
       select: { adminSeenAt: true, messages: { orderBy: { createdAt: "desc" }, take: 1, select: { role: true, createdAt: true } } },
     }),
   ]);

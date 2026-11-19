@@ -27,7 +27,7 @@ export default async function Pipeline() {
       id: l.id, name: l.name, phone: l.phone, email: l.email, source: l.source, interest: l.interest, status: l.status as LeadCard["status"],
       value: leadValue(l), valueCents: l.valueCents, createdAt: l.createdAt.toISOString(), lastAt: (m?.createdAt ?? l.updatedAt).toISOString(),
       snippet: m ? (() => { const d = displayMessage(m.content); return (d.label ? `[${d.label}] ` : "") + d.text; })() : null, lastRole: m?.role ?? null, taskDue: t?.dueAt?.toISOString() ?? null, taskText: t?.text ?? null,
-      ownerId: l.ownerId, ownerName: l.owner?.name ?? null, chatId: c?.id ?? null, takeover: !!c?.humanTakeover, lostReason: l.lostReason,
+      pool: isSeller(me) && !l.sellerId, ownerId: l.ownerId, ownerName: l.owner?.name ?? null, chatId: c?.id ?? null, takeover: !!c?.humanTakeover, lostReason: l.lostReason,
     };
   });
   return <Kanban initial={cards} staff={staff.map((s) => ({ id: s.id, name: s.name || s.email || "Sem nome" }))} meId={me.id} />;

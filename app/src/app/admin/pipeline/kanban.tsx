@@ -12,7 +12,7 @@ export type Stage = "NEW" | "CONTACTED" | "NEGOTIATING" | "WON" | "LOST";
 export type LeadCard = {
   id: string; name: string | null; phone: string | null; email: string | null; source: string; interest: string | null; status: Stage;
   value: number; valueCents: number | null; createdAt: string; lastAt: string; snippet: string | null; lastRole: string | null;
-  taskDue: string | null; taskText: string | null; ownerId: string | null; ownerName: string | null; chatId: string | null; takeover: boolean; lostReason: string | null;
+  taskDue: string | null; taskText: string | null; pool?: boolean; ownerId: string | null; ownerName: string | null; chatId: string | null; takeover: boolean; lostReason: string | null;
 };
 export type Staff = { id: string; name: string };
 
@@ -50,6 +50,7 @@ function Card({ l, onOpen, dragging, onDragStart, onDragEnd }: { l: LeadCard; on
           {l.interest && <Chip tone="brand">{interestL[l.interest] ?? l.interest}</Chip>}
           {l.value > 0 && <span className="num text-xs font-bold">{brl0(l.value)}</span>}
           {l.takeover && <Chip tone="warn" title="Um humano assumiu esta conversa"><UserRound size={11} />Humano</Chip>}
+          {l.pool && <Chip tone="ok" title="Ninguém pegou ainda: responda ou anote para ficar com este cliente">Disponível</Chip>}
         </div>
         <div className="mt-2.5 flex items-center justify-between gap-2 text-xs">
           <span className="a-faint inline-flex items-center gap-1"><Clock size={12} />{ago(l.lastAt)}</span>

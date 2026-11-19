@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { logActivity } from "@/lib/crm";
 import { phoneVariants } from "@/lib/phone";
-import { leadWhere, chatWhere, taskWhere, isSeller } from "@/lib/seller-scope";
+import { leadWhere, isSeller } from "@/lib/seller-scope";
+import { claimLead } from "@/lib/sellers";
 import { interest as interestL, leadStatus } from "@/lib/labels";
 
 const STATUS = z.enum(["NEW", "CONTACTED", "NEGOTIATING", "WON", "LOST"]);
@@ -56,6 +57,8 @@ export async function PATCH(req: Request) {
   if (d.valueCents !== undefined) data.valueCents = d.valueCents;
   if (d.ownerId !== undefined && !isSeller(me)) data.ownerId = d.ownerId;
   if (d.notes !== undefined) data.notes = d.notes || null;
+  const cl = await claimLead(me, cur.id); // mexer num lead do pool = pegar o lead
+  if (!cl.ok) return NextResponse.json({ error: cl.error }, { status: cl.status });
   await db.lead.update({ where: { id: cur.id }, data });
 
   if (d.status && d.status !== cur.status) {
