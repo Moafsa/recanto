@@ -63,7 +63,7 @@ export default function Hero() {
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5, duration: 0.9, ease }}
           className="glass mb-8 inline-flex items-center gap-3 rounded-full py-2 pl-2 pr-5 text-xs font-semibold tracking-wide">
           <span className="relative grid h-6 w-6 place-items-center"><span className="absolute h-3 w-3 rounded-full bg-sun" /><span className="absolute h-3 w-3 rounded-full bg-sun" style={{ animation: "pulseRing 2s infinite" }} /></span>
-          Pré-temporada aberta · reabertura {PARK.openingLabel}
+          Pré-temporada aberta · piscinas abrem {PARK.openingLabel}
         </motion.div>
 
         <h1 className="font-display text-[clamp(3.2rem,10.5vw,9.5rem)] font-light leading-[0.92] tracking-[-0.03em]">
@@ -74,7 +74,7 @@ export default function Hero() {
 
         <motion.p initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.6, duration: 1, ease }}
           className="mt-8 max-w-xl text-lg leading-relaxed text-cream/75 sm:text-xl">
-          Piscinas, toboáguas, pedalinhos, camping e churrasqueiras em meio à natureza de Flores da Cunha. Garanta o título de sócio antes da reabertura.
+          Piscinas, toboáguas, pedalinhos, camping e churrasqueiras em meio à natureza de Flores da Cunha. Garanta o título de sócio antes da abertura das piscinas.
         </motion.p>
 
         <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.8, duration: 1, ease }} className="mt-10 flex flex-wrap items-center gap-4">

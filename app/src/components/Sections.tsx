@@ -232,7 +232,7 @@ export function Hours() {
         <div>
           <Reveal><Eyebrow>Funcionamento</Eyebrow></Reveal>
           <h2 className="font-display text-[clamp(2.4rem,5.5vw,4.6rem)] font-light leading-[1] tracking-tight"><SplitWords text="Quinta a segunda," /><br /><span className="italic text-aqua"><SplitWords text="o dia todo." delay={0.25} /></span></h2>
-          <p className="mt-6 max-w-md text-cream/65">{HOURS.days}, a partir de {PARK.openingLabel}. Acesso das {HOURS.access}. Piscinas: {HOURS.pools}.</p>
+          <p className="mt-6 max-w-md text-cream/65">{HOURS.days}. Visitação, camping e churrasqueiras já abertos; piscinas a partir de {PARK.openingLabel}. Acesso das {HOURS.access}. Piscinas: {HOURS.pools}.</p>
           <Reveal delay={0.2} className="mt-10">
             <div className="glass rounded-3xl p-6">
               <div className="mb-2 flex items-center gap-2 text-sun"><ShieldCheck size={18} /><b className="text-sm uppercase tracking-widest">Ambiente familiar</b></div>

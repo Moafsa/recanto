@@ -99,7 +99,7 @@ export async function sendTitleActivated(to: string, name: string, code: string)
     const html = await renderEmail({
       title: "Bem-vindo(a) ao Recanto da Lagoa!",
       preheader: `Seu título ${n} está ativo.`,
-      body: `<p>Olá, <b>${esc(name)}</b>! Sua entrada foi confirmada e o título <b>${n}</b> está <b>ativo</b>. 🎉</p><p>Reabertura oficial: <b>${PARK.openingLabel}</b>. Na Área do sócio você acompanha suas cobranças e cadastra seus dependentes.</p>`,
+      body: `<p>Olá, <b>${esc(name)}</b>! Sua entrada foi confirmada e o título <b>${n}</b> está <b>ativo</b>. 🎉</p><p>Abertura das piscinas: <b>${PARK.openingLabel}</b> (o parque já está aberto para visitação, camping e churrasqueiras). Na Área do sócio você acompanha suas cobranças e cadastra seus dependentes.</p>`,
       cta: { label: "Acessar a Área do sócio", url: `${await siteUrl()}/painel` },
     });
     await sendMail(to, `Título ${n} ativado · ${PARK.name}`, html);

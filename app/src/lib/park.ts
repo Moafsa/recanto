@@ -16,8 +16,8 @@ export const PARK = {
   // contato geral do parque (site, e-mails, dúvidas); o Leo só atende orçamento de salão/camping e escalonamentos da IA
   contact: { phone: "5554991480405", display: "(54) 99148-0405" },
   leo: { name: "Leo", phone: "5554991239491", display: "(54) 99123-9491" },
-  openingDate: "2026-11-14",
-  openingLabel: "14 de novembro de 2026",
+  openingDate: "2026-12-05",
+  openingLabel: "5 de dezembro de 2026",
   coords: { lat: -29.074867, lng: -51.171447 },
 } as const;
 

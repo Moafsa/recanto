@@ -60,7 +60,7 @@ CLÁUSULA 5ª - DO ACESSO, DA CARTEIRINHA DIGITAL E DA IDENTIFICAÇÃO
 5.5. As entradas são registradas, com data, hora e identificação do Beneficiário, para fins de segurança, controle de acesso e prova do uso do Título. O histórico fica disponível ao Titular na Área do Sócio.
 
 CLÁUSULA 6ª - DO FUNCIONAMENTO, DOS HORÁRIOS E DA CAPACIDADE
-6.1. A reabertura oficial do Parque está prevista para {{reabertura}}. Os horários de referência são os divulgados nos canais oficiais (atualmente, de quinta a segunda-feira, com acesso das 08h00 às 18h30 e piscinas das 09h00 às 12h00 e das 14h00 às 18h00), e podem ser ajustados por sazonalidade, manutenção, segurança, condições climáticas ou determinação de autoridade, com divulgação prévia sempre que possível.
+6.1. O Parque já se encontra aberto para visitação, camping e churrasqueiras, e a abertura das piscinas está prevista para {{reabertura}}. Os horários de referência são os divulgados nos canais oficiais (atualmente, de quinta a segunda-feira, com acesso das 08h00 às 18h30 e piscinas das 09h00 às 12h00 e das 14h00 às 18h00), e podem ser ajustados por sazonalidade, manutenção, segurança, condições climáticas ou determinação de autoridade, com divulgação prévia sempre que possível.
 6.2. O Parque pode limitar a lotação e suspender temporariamente atrações específicas por razões de segurança, manutenção ou clima, sem que isso configure descumprimento contratual, desde que a oferta geral dos serviços seja mantida.
 6.3. Se o Parque permanecer integralmente fechado por mais de 30 (trinta) dias consecutivos, fora do período de sazonalidade informado previamente, a vigência do Título será prorrogada por igual período, sem custo, sem prejuízo dos demais direitos do consumidor.
 

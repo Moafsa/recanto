@@ -86,7 +86,7 @@ export default async function Painel() {
           {titles.length === 0 && (
             <div className="a-card p-7">
               <h2 className="a-title text-[18px]">Você ainda não tem um título</h2>
-              <p className="a-muted mt-2 text-[14px]">Garanta o título familiar na pré-temporada. A reabertura é em {PARK.openingLabel}.</p>
+              <p className="a-muted mt-2 text-[14px]">Garanta o título familiar na pré-temporada. O parque já está aberto; as piscinas abrem em {PARK.openingLabel}.</p>
               <Link href="/painel/titulo" className="a-btn a-btn-primary mt-5 h-11 px-6">Contratar título</Link>
             </div>
           )}
