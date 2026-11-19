@@ -4,7 +4,7 @@ generator client {
 
 // Dev: sqlite. Produção: troque para "postgresql" e ajuste DATABASE_URL.
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -16,10 +16,20 @@ model User {
   phone     String?  @unique // somente dígitos, com DDI: 5554991239491
   cpf       String?
   role      String   @default("MEMBER")
+  birthDate DateTime?
+  photoLinkVer Int @default(0)
+  cep       String?
+  street    String?
+  streetNumber String?
+  complement String?
+  district  String?
+  city      String?
+  state     String?
   createdAt DateTime @default(now())
 
   titles    Title[]
   chats     ChatSession[]
+  ownedLeads Lead[]    @relation("LeadOwner")
 }
 
 model OtpCode {
@@ -47,11 +57,46 @@ model Lead {
   notes     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  valueCents Int?      // valor estimado do negócio (vazio = padrão pelo interesse)
+  lostReason String?
+  temperature String? // "HOT" | "WARM" | "COLD" (classificação da Pérola)
+  ownerId    String?
+  owner      User?    @relation("LeadOwner", fields: [ownerId], references: [id])
 
-  chats     ChatSession[]
+  chats      ChatSession[]
+  activities LeadActivity[]
+  tasks      Task[]
 
   @@index([status])
   @@index([phone])
+}
+
+// Linha do tempo do lead. kind: "NOTE" | "STATUS" | "SYSTEM" | "EDIT"
+model LeadActivity {
+  id        String   @id @default(cuid())
+  leadId    String
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  kind      String
+  text      String
+  authorId  String?
+  createdAt DateTime @default(now())
+
+  @@index([leadId, createdAt])
+}
+
+// Tarefas e retornos (follow-up). Podem ou não estar ligadas a um lead.
+model Task {
+  id          String    @id @default(cuid())
+  text        String
+  dueAt       DateTime?
+  doneAt      DateTime?
+  leadId      String?
+  lead        Lead?     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assigneeId  String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([doneAt, dueAt])
 }
 
 // status: "PENDING" (aguardando entrada) | "ACTIVE" | "OVERDUE" | "CANCELLED"
@@ -59,6 +104,7 @@ model Lead {
 model Title {
   id           String   @id @default(cuid())
   number       Int      @unique
+  code         String?  @unique // código público de 6 caracteres (letras e números), exibido no lugar do nº sequencial
   holderId     String
   holder       User     @relation(fields: [holderId], references: [id])
   status       String   @default("PENDING")
@@ -68,11 +114,15 @@ model Title {
   installments Int      // 3 | 6 | 12
   installmentCents Int
   activatedAt  DateTime?
+  validUntil   DateTime?   // fim da vigência (12 meses a partir da ativação ou da última renovação)
+  noticeKey    String?     // último aviso de renovação enviado (evita repetir)
   notes        String?
   createdAt    DateTime @default(now())
 
   dependents   Dependent[]
   payments     Payment[]
+  acceptances  ContractAcceptance[]
+  entries      Entry[]
 }
 
 // relation: "SPOUSE" | "CHILD" | "FATHER" | "MOTHER" | "IN_LAW"
@@ -84,6 +134,8 @@ model Dependent {
   relation  String
   birthDate DateTime?
   cpf       String?
+  photoLinkVer Int @default(0) // versão do link de foto (trocar invalida o link antigo)
+  phone     String?    // WhatsApp do dependente (opcional): a Pérola o reconhece por ele
 }
 
 // kind: "ENTRY" | "INSTALLMENT"
@@ -96,6 +148,8 @@ model Payment {
   kind        String
   number      Int      @default(1)
   valueCents  Int
+  appliedAt   DateTime? // renovação já aplicada à validade do título
+  feeCents    Int      @default(0) // taxa do cartão somada à fatura (paga pelo cliente); valueCents é o valor líquido
   dueDate     DateTime
   status      String   @default("PENDING")
   billingType String   @default("PIX")
@@ -114,6 +168,12 @@ model ChatSession {
   leadId     String?
   lead       Lead?    @relation(fields: [leadId], references: [id])
   humanTakeover Boolean @default(false) // true = Leo assumiu, IA não responde
+  adminSeenAt   DateTime?                // última vez que um admin abriu a conversa (para "não lidas")
+  followUps     Int       @default(0)  // follow-ups automáticos já enviados desde a última mensagem do cliente
+  followUpAt    DateTime?               // quando saiu o último follow-up
+  lastMediaId   String?                  // última foto enviada pelo cliente no WhatsApp (aguardando dizer de quem é)
+  lastMediaAt   DateTime?
+  lastMediaData Bytes?                   // cópia reduzida da última foto (para a Pérola ver e para salvar na carteirinha); apagada em 2 h
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
@@ -129,6 +189,8 @@ model ChatMessage {
   session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   role      String
   content   String
+  wamid     String?  @unique // id da mensagem no WhatsApp (evita processar duas vezes)
+  media     MessageMedia?
   createdAt DateTime @default(now())
 
   @@index([sessionId, createdAt])
@@ -137,4 +199,126 @@ model ChatMessage {
 model Setting {
   key   String @id
   value String
+}
+
+// Avisos temporários (ou permanentes) que o dono passa para a Pérola. Entram no prompt enquanto vigentes.
+// kind: "PROMO" | "REGRA" | "AVISO"; sem endsAt = vale até ser encerrado.
+model Notice {
+  id        String    @id @default(cuid())
+  kind      String    @default("AVISO")
+  text      String
+  startsAt  DateTime?
+  endsAt    DateTime?
+  active    Boolean   @default(true)
+  createdBy String?
+  channel   String?
+  createdAt DateTime  @default(now())
+
+  @@index([active, endsAt])
+}
+
+// Trilha de tudo que a IA altera em nome de alguém (dependentes, cadastro, contratação, avisos).
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  channel   String
+  action    String
+  detail    String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// Texto do contrato do sócio (versionado). Placeholders: {{nome}} {{cpf}} {{endereco}} {{titulo}} {{plano}} {{validade}} {{dependentes}} {{data}} {{parque}}
+model ContractTemplate {
+  id          String   @id @default(cuid())
+  version     Int      @unique
+  title       String
+  body        String
+  provisional Boolean  @default(false)
+  createdById String?
+  createdAt   DateTime @default(now())
+}
+
+// Aceite digital: guarda cópia do texto aceito, data/hora, IP e navegador.
+model ContractAcceptance {
+  id           String   @id @default(cuid())
+  titleId      String
+  title        Title    @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  userId       String
+  version      Int
+  bodySnapshot String
+  acceptedAt   DateTime @default(now())
+  ip           String?
+  userAgent    String?
+  bodyHash     String?  // SHA-256 do texto aceito (código de verificação)
+  signerName   String?  // identificação do signatário NO MOMENTO do aceite
+  signerCpf    String?
+  signerContact String?
+  scrolledToEnd Boolean @default(false)
+  method       String?  // POPUP (primeiro acesso) | PAGINA
+
+  @@index([titleId, acceptedAt])
+}
+
+// Portaria: cada passagem pela entrada do parque. kind: MEMBER | DEPENDENT | VISITOR. result: OK | DENIED | OVERRIDE. method: QR | MANUAL
+model Entry {
+  id          String   @id @default(cuid())
+  at          DateTime @default(now())
+  kind        String
+  titleId     String?
+  title       Title?   @relation(fields: [titleId], references: [id], onDelete: SetNull)
+  dependentId String?
+  personName  String
+  relation    String?
+  result      String
+  reason      String?
+  method      String   @default("MANUAL")
+  staffId     String?
+  leadId      String?
+  adults      Int?
+  children    Int?
+
+  @@index([at])
+  @@index([titleId, at])
+}
+
+// Foto de identificação (titular ou dependente), reduzida no navegador (~512px). owner: "USER" | "DEPENDENT"
+model Photo {
+  id        String   @id @default(cuid())
+  ownerKind String
+  ownerId   String
+  mime      String
+  data      Bytes
+  seasonKey String?  // temporada (vigência do título) em que a foto foi enviada/trocada
+  changes   Int      @default(0) // trocas feitas na temporada atual (a 1ª foto não conta)
+  updatedAt DateTime @updatedAt
+
+  @@unique([ownerKind, ownerId])
+}
+
+// Link de acesso (login por link) para funcionários de portaria. Só o hash do token fica guardado.
+model AccessLink {
+  id          String    @id @default(cuid())
+  userId      String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// Áudio ou foto recebidos no WhatsApp, guardados junto da mensagem para a equipe ouvir/ver no admin.
+model MessageMedia {
+  id        String      @id @default(cuid())
+  messageId String      @unique
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  kind      String      // AUDIO | IMAGE | PDF
+  mime      String
+  name      String?
+  data      Bytes
+  createdAt DateTime    @default(now())
 }

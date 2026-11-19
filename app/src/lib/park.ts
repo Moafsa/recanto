@@ -1,11 +1,20 @@
 // Fonte única de verdade dos dados do parque (site, IA e cobrança usam este arquivo).
 
+/** Dados da empresa contratada (cadastro CNPJ/Asaas). O local de funcionamento é PARK.address. */
+export const COMPANY = {
+  name: "PARQUE E CAMPING RECANTO DA LAGOA LTDA", cnpj: "55.708.849/0001-06",
+  seat: "Rua Travessão Esmeralda, nº 8, Zona Rural, CEP 95270-000, Flores da Cunha/RS",
+  email: "recantodalagoars@gmail.com", whatsapp: "(54) 99148-0405",
+} as const;
+
 export const PARK = {
   name: "Recanto da Lagoa",
   city: "Flores da Cunha - RS",
   address: "Estrada Velha Caxias, 300, bairro São Cristóvão, Flores da Cunha - RS",
   cep: "95270-000",
   instagram: "https://www.instagram.com/recantodalagoars/",
+  // contato geral do parque (site, e-mails, dúvidas); o Leo só atende orçamento de salão/camping e escalonamentos da IA
+  contact: { phone: "5554991480405", display: "(54) 99148-0405" },
   leo: { name: "Leo", phone: "5554991239491", display: "(54) 99123-9491" },
   openingDate: "2026-11-14",
   openingLabel: "14 de novembro de 2026",

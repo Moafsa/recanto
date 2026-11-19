@@ -16,6 +16,13 @@ function visitorId() {
   } catch { return "anon-" + Math.random().toString(36).slice(2, 12); }
 }
 
+/** Transforma URLs do texto em links clicáveis (só nas respostas da Pérola). */
+function linkify(text: string, plain: boolean) {
+  if (plain) return text;
+  return text.split(/(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)])/g).map((part, i) =>
+    /^https?:\/\//.test(part) ? <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="break-all font-semibold text-aqua underline underline-offset-2">{part}</a> : part);
+}
+
 export default function ChatWidget({ embedded = false }: { embedded?: boolean }) {
   const [open, setOpen] = useState(embedded);
   const [msgs, setMsgs] = useState<Msg[]>([hello]);
@@ -36,7 +43,7 @@ export default function ChatWidget({ embedded = false }: { embedded?: boolean })
   }
 
   const panel = (
-    <div className={`glass flex flex-col overflow-hidden bg-deep/90 ${embedded ? "h-[70vh] rounded-3xl" : "h-[min(600px,80vh)] w-[min(400px,calc(100vw-2rem))] rounded-[1.8rem] shadow-2xl shadow-black/50"}`}>
+    <div className={`flex flex-col overflow-hidden border border-white/15 bg-[#06222b] ${embedded ? "h-[70vh] rounded-3xl" : "h-[min(600px,80vh)] w-[min(400px,calc(100vw-2rem))] rounded-[1.8rem] shadow-2xl shadow-black/50"}`}>
       <div className="flex items-center gap-3 border-b border-white/10 bg-gradient-to-r from-lagoon to-deep px-5 py-4">
         <div className="relative grid h-10 w-10 place-items-center rounded-full bg-gradient-to-br from-aqua to-teal font-display text-lg font-semibold text-ink">P<span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-deep bg-green-400" /></div>
         <div><div className="font-semibold leading-tight">Pérola</div><div className="text-xs text-cream/55">Assistente do Recanto · online</div></div>
@@ -45,7 +52,7 @@ export default function ChatWidget({ embedded = false }: { embedded?: boolean })
       <div className="flex-1 space-y-3 overflow-y-auto scroll-thin px-4 py-5">
         {msgs.map((m, i) => (
           <motion.div key={i} initial={{ opacity: 0, y: 10, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.35, ease }} className={`flex ${m.role === "user" ? "justify-end" : ""}`}>
-            <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${m.role === "user" ? "rounded-br-md bg-gradient-to-br from-teal to-aqua text-ink" : "rounded-bl-md bg-white/10"}`}>{m.content}</div>
+            <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${m.role === "user" ? "rounded-br-md bg-gradient-to-br from-teal to-aqua text-ink" : "rounded-bl-md bg-white/10"}`}>{linkify(m.content, m.role === "user")}</div>
           </motion.div>
         ))}
         {busy && <div className="flex gap-1.5 pl-2">{[0, 1, 2].map((i) => <motion.span key={i} className="h-2 w-2 rounded-full bg-aqua" animate={{ y: [0, -6, 0] }} transition={{ repeat: Infinity, duration: 0.8, delay: i * 0.15 }} />)}</div>}

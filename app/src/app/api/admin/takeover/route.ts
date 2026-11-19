@@ -11,7 +11,9 @@ export async function POST(req: Request) {
   if (!b.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
   const s = await db.chatSession.findUnique({ where: { id: b.data.sessionId } });
   if (!s) return NextResponse.json({ error: "not found" }, { status: 404 });
-  if (b.data.takeover !== undefined) await db.chatSession.update({ where: { id: s.id }, data: { humanTakeover: b.data.takeover } });
+  // Quem responde à mão assume a conversa (a IA para de responder até alguém devolver).
+  const takeover = b.data.takeover ?? (b.data.text ? true : undefined);
+  if (takeover !== undefined) await db.chatSession.update({ where: { id: s.id }, data: { humanTakeover: takeover, adminSeenAt: new Date() } });
   if (b.data.text) {
     await db.chatMessage.create({ data: { sessionId: s.id, role: "assistant", content: b.data.text } });
     if (s.channel === "WHATSAPP" && s.externalId) await sendText(s.externalId, b.data.text);

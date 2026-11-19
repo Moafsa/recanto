@@ -1,140 +1,197 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { db, promoSlots } from "@/lib/db";
+import { ArrowRight, CheckCircle2, CircleDollarSign, MessageCircle, Phone, Plus, Sparkles, TrendingUp, UserPlus, Users } from "lucide-react";
 import { requireUser } from "@/lib/session";
+import { dashboard, type Dash } from "@/lib/crm";
 import { brl } from "@/lib/park";
-import { getConfig, listConfig } from "@/lib/config";
-import { L, billing, channel, interest, leadStatus, lot as lotL, payKind, payStatus, source, statusTone } from "@/lib/labels";
-import { depState } from "@/lib/rules";
-import LogoutButton from "@/components/LogoutButton";
-import { LeadStatus, ChatRow } from "./client";
-import { NewMember, SettingsForm } from "./forms";
-import MembersList, { type MTitle } from "./members";
-import Integrations from "./integrations";
+import { interest as interestL, source as sourceL, channel as channelL } from "@/lib/labels";
+import { ago, brlShort, brtHour, dueLabel } from "@/lib/time";
+import { Bars, Donut, Funnel, Ring, Spark } from "./charts";
+import { Chip, Delta, Empty, PageHeader, cx } from "./ui";
+import { getConfig } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 
-const allTabs = [["visao", "Visão geral"], ["leads", "Leads"], ["socios", "Sócios e títulos"], ["pagamentos", "Pagamentos"], ["conversas", "Conversas"], ["integracoes", "Integrações"], ["config", "Configurações"]] as const;
-const dt = (d: Date) => d.toLocaleDateString("pt-BR");
-const Pill = ({ s, map }: { s: string; map: Record<string, string> }) => <span className={`whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-bold ${statusTone[s] ?? ""}`}>{map[s] ?? s}</span>;
+const LEGACY: Record<string, string> = { leads: "/admin/pipeline", socios: "/admin/socios", pagamentos: "/admin/cobrancas", conversas: "/admin/inbox", avisos: "/admin/avisos", integracoes: "/admin/integracoes", config: "/admin/config" };
 
-export default async function Admin({ searchParams }: { searchParams: Promise<{ aba?: string }> }) {
+function Tile({ label, value, delta, spark, hint, invert, icon }: { label: string; value: string; delta?: number | null; spark?: number[]; hint?: string; invert?: boolean; icon: React.ReactNode }) {
+  return (
+    <div className="a-card flex flex-col gap-3 p-5">
+      <div className="flex items-center justify-between">
+        <span className="a-h">{label}</span>
+        <span className="a-muted">{icon}</span>
+      </div>
+      <div className="flex items-end justify-between gap-3">
+        <div className="num text-[30px] font-extrabold leading-none tracking-tight">{value}</div>
+        {delta !== undefined && <div className="pb-1"><Delta value={delta} invert={invert} /></div>}
+      </div>
+      <div className="flex min-h-9 items-end justify-between gap-3">
+        {spark ? <div className="w-full opacity-90"><Spark data={spark} /></div> : <span className="a-faint text-xs">{hint}</span>}
+      </div>
+      {spark && hint && <span className="a-faint -mt-1 text-xs">{hint}</span>}
+    </div>
+  );
+}
+
+function Panel({ title, sub, action, children, className }: { title: string; sub?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
+  return (
+    <section className={cx("a-card flex flex-col p-5", className)}>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div><h2 className="a-title">{title}</h2>{sub && <p className="a-muted mt-0.5 text-[12.5px]">{sub}</p>}</div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const Legend = ({ items }: { items: { label: string; color: string; value?: number | string }[] }) => (
+  <ul className="flex flex-wrap gap-x-5 gap-y-2">{items.map((i) => (
+    <li key={i.label} className="flex items-center gap-2 text-[12.5px]"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: i.color }} /><span className="a-muted">{i.label}</span>{i.value !== undefined && <b className="num">{i.value}</b>}</li>
+  ))}</ul>
+);
+
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ aba?: string; d?: string }> }) {
+  const sp = await searchParams;
+  if (sp.aba && LEGACY[sp.aba]) redirect(LEGACY[sp.aba]);
   const me = await requireUser(["ADMIN", "STAFF"]);
-  if (!me) redirect("/painel");
-  const isAdmin = me.role === "ADMIN";
-  const tabs = allTabs.filter(([k]) => isAdmin || (k !== "integracoes" && k !== "config"));
-  const aba = (await searchParams).aba || "visao";
+  const days = [7, 30, 90].includes(Number(sp.d)) ? Number(sp.d) : 30;
+  const d: Dash = await dashboard(days);
+  const k = d.kpi;
+  const hour = brtHour();
+  const hello = hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
+  const first = (me?.name || "").split(" ")[0];
+  const isAdmin = me?.role === "ADMIN";
+  const missing = isAdmin ? [
+    ["IA", !(await getConfig("OPENAI_API_KEY")) && !(await getConfig("ANTHROPIC_API_KEY"))],
+    ["Asaas", !(await getConfig("ASAAS_API_KEY"))],
+    ["ConextBot", !(await getConfig("CONEXTBOT_API_KEY"))],
+  ].filter(([, m]) => m).map(([n]) => n as string) : [];
 
-  const [slots, leads, titles, payments, sessions, received, open] = await Promise.all([
-    promoSlots(),
-    db.lead.findMany({ orderBy: { createdAt: "desc" }, take: 300 }),
-    db.title.findMany({ include: { holder: true, dependents: true, payments: { orderBy: [{ kind: "asc" }, { number: "asc" }] } }, orderBy: { number: "desc" } }),
-    db.payment.findMany({ include: { title: { include: { holder: true } } }, orderBy: { dueDate: "asc" }, take: 500 }),
-    db.chatSession.findMany({ include: { messages: { orderBy: { createdAt: "asc" } }, lead: true, user: true }, orderBy: { updatedAt: "desc" }, take: 60 }),
-    db.payment.aggregate({ where: { status: "RECEIVED" }, _sum: { valueCents: true } }),
-    db.payment.aggregate({ where: { status: { in: ["PENDING", "OVERDUE"] } }, _sum: { valueCents: true } }),
-  ]);
-  const overdue = payments.filter((p) => p.status === "OVERDUE").length;
-  const activeTitles = titles.filter((t) => t.status === "ACTIVE");
-  const peopleWithAccess = activeTitles.reduce((s, t) => s + 1 + t.dependents.filter((d) => !depState(d).blocked).length, 0);
-  const blockedDeps = titles.filter((t) => t.status !== "CANCELLED").reduce((s, t) => s + t.dependents.filter((d) => depState(d).blocked).length, 0);
-
-  const kpis: [string, string][] = [
-    ["Vagas do lote promocional", `${slots.left} de ${slots.limit}`],
-    ["Sócios ativos", String(activeTitles.length)],
-    ["Pessoas com acesso", String(peopleWithAccess)],
-    ["Dependentes bloqueados (+21)", String(blockedDeps)],
-    ["Leads", String(leads.length)],
-    ["Recebido", brl(received._sum.valueCents ?? 0)],
-    ["A receber", brl(open._sum.valueCents ?? 0)],
-    ["Parcelas vencidas", String(overdue)],
-  ];
-  const funnel = (["NEW", "CONTACTED", "NEGOTIATING", "WON", "LOST"] as const).map((s) => [s, leads.filter((l) => l.status === s).length] as const);
-
-  const mTitles: MTitle[] = titles.map((t) => ({
-    id: t.id, number: t.number, holder: t.holder.name || "Sem nome", phone: t.holder.phone || "", email: t.holder.email || "", cpf: t.holder.cpf || "",
-    lot: t.lot, plan: `Entrada ${brl(t.entryCents)} + ${t.installments}x ${brl(t.installmentCents)}`, status: t.status, since: dt(t.createdAt), notes: t.notes || "", installments: t.installments,
-    payments: t.payments.map((p) => ({ id: p.id, kind: p.kind, number: p.number, valueCents: p.valueCents, due: dt(p.dueDate), status: p.status, billingType: p.billingType, asaas: !!p.asaasId, invoiceUrl: p.invoiceUrl })),
-    deps: t.dependents.map((d) => ({ id: d.id, name: d.name, relation: d.relation, birthDate: d.birthDate ? d.birthDate.toISOString() : null, cpf: d.cpf })),
-  }));
-
-  const th = "px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-widest text-cream/50 whitespace-nowrap";
-  const td = "px-4 py-3 text-sm";
-  const tab = (k: string, l: string) => <Link key={k} href={`/admin?aba=${k}`} className={`whitespace-nowrap rounded-full px-4 py-2 text-sm transition ${aba === k ? "bg-aqua font-bold text-ink" : "text-cream/65 hover:bg-white/10"}`}>{l}</Link>;
+  const leadSum = d.kpi.leads.value;
+  const interestParts = Object.entries(d.byInterest).map(([key, value], i) => ({ label: interestL[key] ?? key, value, color: ["#3b8cff", "#7db3ff", "#5d6a80", "#3ccf86", "#f2ac40"][i % 5] })).sort((a, b) => b.value - a.value);
+  const channels = Object.entries(d.convByChannel).map(([key, value]) => ({ key, label: channelL[key] ?? key, value })).sort((a, b) => b.value - a.value);
+  const maxCh = Math.max(...channels.map((c) => c.value), 1);
+  const periodTab = (n: number) => (
+    <Link key={n} href={`/admin?d=${n}`} className={cx("rounded-[8px] px-3 py-1.5 text-[12.5px] font-bold transition-colors", days === n ? "text-white" : "a-muted hover:text-[var(--text)]")} style={days === n ? { background: "var(--brand)" } : undefined}>{n} dias</Link>
+  );
 
   return (
-    <div className="min-h-screen bg-ink">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-6">
-        <div className="flex min-w-0 items-center gap-6">
-          <Link href="/" className="whitespace-nowrap font-display text-xl">Recanto<span className="text-aqua"> · admin</span></Link>
-          <nav className="hidden gap-1 lg:flex">{tabs.map(([k, l]) => tab(k, l))}</nav>
-        </div>
-        <div className="flex items-center gap-3 text-sm"><span className="hidden text-cream/50 sm:block">{me.name || me.email || me.phone}</span><LogoutButton /></div>
-      </header>
-      <nav className="scroll-thin flex gap-1 overflow-x-auto border-b border-white/10 px-3 py-2 lg:hidden">{tabs.map(([k, l]) => tab(k, l))}</nav>
+    <>
+      <PageHeader
+        title={`${hello}${first ? `, ${first}` : ""}`}
+        sub={`Resumo dos últimos ${days} dias, comparado com os ${days} anteriores.`}
+        actions={<>
+          <div className="a-card-flat flex items-center gap-0.5 p-1" role="tablist" aria-label="Período">{[7, 30, 90].map(periodTab)}</div>
+          <Link href="/portaria" className="a-btn">Portaria</Link>
+          <Link href="/admin/pipeline?novo=1" className="a-btn a-btn-primary"><Plus size={16} />Novo lead</Link>
+        </>}
+      />
 
-      <main className="mx-auto max-w-7xl p-4 sm:p-6">
-        {aba === "visao" && (
-          <div className="space-y-8">
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{kpis.map(([l, v]) => <div key={l} className="glass rounded-2xl p-5"><div className="text-[11px] uppercase tracking-widest text-cream/50">{l}</div><div className="mt-2 font-display text-3xl">{v}</div></div>)}</div>
-            <div className="glass rounded-3xl p-6">
-              <h2 className="mb-5 font-display text-2xl">Funil de leads</h2>
-              <div className="space-y-3">{funnel.map(([s, n]) => (
-                <div key={s} className="flex items-center gap-4"><span className="w-32 text-sm text-cream/70">{leadStatus[s]}</span>
-                  <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-r from-teal to-aqua" style={{ width: `${leads.length ? (n / leads.length) * 100 : 0}%` }} /></div><span className="w-8 text-right text-sm">{n}</span></div>
-              ))}</div>
-              {!leads.length && <p className="mt-4 text-sm text-cream/45">Nenhum lead ainda. Eles chegam pelo formulário do site, pelo chat e pelo WhatsApp.</p>}
+      {missing.length > 0 && (
+        <Link href="/admin/integracoes" className="a-card mb-6 flex items-center justify-between gap-3 px-5 py-3.5 text-[13.5px] transition-colors hover:border-[var(--line-2)]" style={{ borderColor: "rgb(242 172 64 / .35)", background: "rgb(242 172 64 / .06)" }}>
+          <span><b style={{ color: "var(--warn)" }}>Falta configurar:</b> <span className="a-muted">{missing.join(", ")}</span></span>
+          <span className="inline-flex items-center gap-1 font-semibold" style={{ color: "var(--warn)" }}>Abrir integrações <ArrowRight size={15} /></span>
+        </Link>
+      )}
+
+      {/* indicadores */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Tile label="Leads novos" value={String(k.leads.value)} delta={k.leads.delta} spark={k.leads.spark} icon={<UserPlus size={17} />} />
+        <Tile label="Conversas" value={String(k.conversas.value)} delta={k.conversas.delta} spark={k.conversas.spark} icon={<MessageCircle size={17} />} hint="clientes que escreveram" />
+        <Tile label="Títulos ativados" value={String(k.vendas.value)} delta={k.vendas.delta} icon={<CheckCircle2 size={17} />} hint={`taxa de conversão ${k.conversao.value.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`} />
+        <Tile label="Recebido" value={brl(k.recebido.value)} delta={k.recebido.delta} spark={k.recebido.spark} icon={<CircleDollarSign size={17} />} />
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <Panel className="xl:col-span-2" title="Novos leads por dia" sub="Por canal de origem"
+          action={<Legend items={[{ label: "WhatsApp", color: "#3b8cff" }, { label: "Site e chat", color: "#7db3ff" }, { label: "Manual", color: "#4a5873" }]} />}>
+          {leadSum === 0 ? <Empty icon={<UserPlus size={20} />} title="Nenhum lead neste período" hint="Eles chegam pelo formulário do site, pelo chat da Pérola e pelo WhatsApp." /> :
+            <Bars labels={d.labels} height={220} series={[{ name: "WhatsApp", color: "#3b8cff", values: d.leadSeries.whatsapp }, { name: "Site e chat", color: "#7db3ff", values: d.leadSeries.site }, { name: "Manual", color: "#4a5873", values: d.leadSeries.outros }]} />}
+        </Panel>
+        <Panel title="Funil do período" sub="Leads criados e até onde chegaram" action={<Link href="/admin/pipeline" className="a-btn a-btn-ghost a-btn-sm">Abrir funil <ArrowRight size={14} /></Link>}>
+          {d.funnel[0].value === 0 ? <Empty title="Sem dados" /> : <Funnel steps={d.funnel} />}
+          {d.lost > 0 && <p className="a-muted mt-5 border-t pt-3 text-[12.5px]" style={{ borderColor: "var(--line)" }}><b className="num" style={{ color: "var(--bad)" }}>{d.lost}</b> lead{d.lost > 1 ? "s" : ""} perdido{d.lost > 1 ? "s" : ""} no período.</p>}
+        </Panel>
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <Panel className="xl:col-span-2" title="Receita recebida por dia" sub={`Total no período: ${brl(k.recebido.value)}`}>
+          {k.recebido.value === 0 ? <Empty icon={<CircleDollarSign size={20} />} title="Nenhum pagamento recebido neste período" hint="As baixas entram sozinhas pelo Asaas ou manualmente em Cobranças." /> :
+            <Bars labels={d.labels} height={210} fmt={(n) => brl(n)} yFmt={(n) => brlShort(n)} series={[{ name: "Recebido", color: "#3b8cff", values: d.revenue }]} />}
+        </Panel>
+        <Panel title="Lote promocional" sub="Títulos vendidos pelo valor de pré-temporada">
+          <div className="flex items-center gap-5">
+            <Ring value={d.slots.used} max={d.slots.limit} label={<div><div className="num text-2xl font-extrabold">{d.slots.used}</div><div className="a-faint text-[11px]">de {d.slots.limit}</div></div>} />
+            <dl className="grid flex-1 gap-3 text-[13px]">
+              <div><dt className="a-faint text-xs">Vagas restantes</dt><dd className="num text-lg font-bold">{d.slots.left}</dd></div>
+              <div><dt className="a-faint text-xs">Sócios ativos</dt><dd className="num text-lg font-bold">{k.acesso.titulos} <span className="a-muted text-xs font-medium">({k.acesso.pessoas} pessoas)</span></dd></div>
+            </dl>
+          </div>
+          <div className="mt-5 grid grid-cols-2 gap-3 border-t pt-4" style={{ borderColor: "var(--line)" }}>
+            <div><div className="a-faint text-xs">A receber</div><div className="num font-bold">{brl(k.aReceber.value)}</div><div className="a-faint text-xs">{k.aReceber.count} parcela{k.aReceber.count === 1 ? "" : "s"}</div></div>
+            <div><div className="a-faint text-xs">Vencido</div><div className="num font-bold" style={{ color: k.vencido.count ? "var(--bad)" : undefined }}>{brl(k.vencido.value)}</div><div className="a-faint text-xs">{k.vencido.count} parcela{k.vencido.count === 1 ? "" : "s"}</div></div>
+          </div>
+        </Panel>
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        <Panel title="Tarefas e retornos" action={<Link href="/admin/tarefas" className="a-btn a-btn-ghost a-btn-sm">Ver todas</Link>}>
+          {d.tasks.length === 0 ? <Empty icon={<CheckCircle2 size={20} />} title="Nada pendente" hint="Crie retornos dentro de cada lead para não esquecer ninguém." /> : (
+            <ul className="-mx-2 grid gap-0.5">{d.tasks.slice(0, 6).map((t) => { const due = dueLabel(t.dueAt); return (
+              <li key={t.id}>
+                <Link href={t.lead ? `/admin/pipeline?lead=${t.lead.id}` : "/admin/tarefas"} className="flex items-start justify-between gap-3 rounded-[10px] px-2 py-2 hover:bg-[var(--raise)]">
+                  <span className="min-w-0"><span className="block truncate text-[13.5px] font-semibold">{t.text}</span><span className="a-faint block truncate text-xs">{t.lead?.name || t.lead?.phone || "Sem lead"}</span></span>
+                  <Chip tone={due.late ? "bad" : due.today ? "warn" : undefined}>{due.text}</Chip>
+                </Link>
+              </li>); })}</ul>
+          )}
+        </Panel>
+
+        <Panel title="Cobranças vencidas" sub={k.vencido.count ? `${brl(k.vencido.value)} em ${k.vencido.count} parcela${k.vencido.count === 1 ? "" : "s"}` : undefined} action={<Link href="/admin/cobrancas?s=OVERDUE" className="a-btn a-btn-ghost a-btn-sm">Ver todas</Link>}>
+          {d.overdue.length === 0 ? <Empty icon={<TrendingUp size={20} />} title="Tudo em dia" hint="Nenhuma parcela vencida no momento." /> : (
+            <ul className="-mx-2 grid gap-0.5">{d.overdue.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-3 rounded-[10px] px-2 py-2 hover:bg-[var(--raise)]">
+                <span className="min-w-0"><span className="block truncate text-[13.5px] font-semibold">{p.who}</span><span className="a-faint block text-xs">Título {p.title} · venceu {ago(p.dueDate)}</span></span>
+                <span className="flex items-center gap-2"><b className="num text-[13.5px]" style={{ color: "var(--bad)" }}>{brl(p.valueCents)}</b>
+                  {p.phone && <a href={`https://wa.me/${p.phone}`} target="_blank" rel="noopener" className="a-icon-btn" aria-label={`Cobrar ${p.who} pelo WhatsApp`}><Phone size={15} /></a>}</span>
+              </li>))}</ul>
+          )}
+        </Panel>
+
+        <Panel title="Atividade recente" className="lg:col-span-2 xl:col-span-1">
+          {d.events.length === 0 ? <Empty icon={<Sparkles size={20} />} title="Sem atividade ainda" /> : (
+            <ol className="relative grid gap-4 pl-5 before:absolute before:left-[5px] before:top-1.5 before:bottom-1.5 before:w-px before:bg-[var(--line-2)]">{d.events.map((e, i) => (
+              <li key={i} className="relative">
+                <span className="absolute -left-5 top-[5px] h-[11px] w-[11px] rounded-full border-2" style={{ background: "var(--panel)", borderColor: e.kind === "paid" ? "var(--ok)" : e.kind === "lead" ? "var(--brand-hi)" : "var(--faint)" }} />
+                {e.href ? <Link href={e.href} className="block text-[13.5px] font-semibold hover:underline">{e.text}</Link> : <span className="block text-[13.5px] font-semibold">{e.text}</span>}
+                <span className="a-faint text-xs">{ago(e.at)}</span>
+              </li>))}</ol>
+          )}
+        </Panel>
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Panel title="O que os leads procuram" sub="Por interesse declarado ou identificado pela Pérola">
+          {leadSum === 0 ? <Empty title="Sem dados no período" /> : (
+            <div className="flex flex-wrap items-center gap-8">
+              <Donut parts={interestParts} center={<div><div className="num text-2xl font-extrabold">{leadSum}</div><div className="a-faint text-[11px]">leads</div></div>} />
+              <ul className="grid flex-1 gap-2.5">{interestParts.map((p) => (
+                <li key={p.label} className="flex items-center justify-between gap-4 text-[13.5px]"><span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: p.color }} />{p.label}</span><span className="num"><b>{p.value}</b> <span className="a-faint text-xs">{Math.round((p.value / leadSum) * 100)}%</span></span></li>))}</ul>
             </div>
-            {isAdmin && (await getConfig("OPENAI_API_KEY") === "" && (await getConfig("ANTHROPIC_API_KEY")) === "" || (await getConfig("ASAAS_API_KEY")) === "" || (await getConfig("CONEXTBOT_API_KEY")) === "") && (
-              <Link href="/admin?aba=integracoes" className="block rounded-2xl border border-sun/40 bg-sun/10 p-5 text-sm text-sun">Falta configurar integrações (IA, Asaas, ConextBot…). Clique para abrir a tela de Integrações →</Link>
-            )}
-          </div>
-        )}
-
-        {aba === "leads" && (
-          <div className="glass scroll-thin overflow-x-auto rounded-3xl">
-            <table className="w-full"><thead><tr><th className={th}>Nome</th><th className={th}>WhatsApp</th><th className={th}>Origem</th><th className={th}>Interesse</th><th className={th}>Data</th><th className={th}>Situação</th><th className={th}></th></tr></thead>
-              <tbody className="divide-y divide-white/5">{leads.map((l) => (
-                <tr key={l.id}><td className={td}>{l.name || "—"}</td><td className={td}>{l.phone ? <a className="text-aqua" target="_blank" href={`https://wa.me/${l.phone}`}>{l.phone}</a> : "—"}</td><td className={td}>{L(source, l.source)}</td><td className={td}>{L(interest, l.interest)}</td><td className={td}>{dt(l.createdAt)}</td>
-                  <td className={td}><LeadStatus id={l.id} status={l.status} /></td><td className={td}>{l.status !== "WON" && <NewMember lead={{ id: l.id, name: l.name, phone: l.phone, email: l.email }} label="Virar sócio" />}</td></tr>
-              ))}</tbody></table>
-            {!leads.length && <p className="p-6 text-cream/50">Nenhum lead ainda.</p>}
-          </div>
-        )}
-
-        {aba === "socios" && (
-          <div className="space-y-5">
-            <div className="flex items-center justify-between"><h2 className="font-display text-3xl">Sócios e títulos</h2><NewMember /></div>
-            <MembersList titles={mTitles} />
-          </div>
-        )}
-
-        {aba === "pagamentos" && (
-          <div className="glass scroll-thin overflow-x-auto rounded-3xl">
-            <table className="w-full"><thead><tr><th className={th}>Titular</th><th className={th}>Título</th><th className={th}>Cobrança</th><th className={th}>Valor</th><th className={th}>Vencimento</th><th className={th}>Forma</th><th className={th}>Situação</th></tr></thead>
-              <tbody className="divide-y divide-white/5">{payments.map((p) => (
-                <tr key={p.id}><td className={td}>{p.title.holder.name || p.title.holder.phone}</td><td className={td}>{String(p.title.number).padStart(3, "0")}</td><td className={td}>{payKind(p.kind, p.number, p.title.installments)}</td><td className={td}>{brl(p.valueCents)}</td><td className={td}>{dt(p.dueDate)}</td><td className={td}>{L(billing, p.billingType)}</td><td className={td}><Pill s={p.status} map={payStatus} /></td></tr>
-              ))}</tbody></table>
-            {!payments.length && <p className="p-6 text-cream/50">Nenhuma cobrança ainda.</p>}
-          </div>
-        )}
-
-        {aba === "conversas" && (
-          <div className="grid gap-4 lg:grid-cols-2">{sessions.map((s) => (
-            <ChatRow key={s.id} id={s.id} channel={L(channel, s.channel)} who={s.lead?.name || s.user?.name || s.externalId || "Visitante"} takeover={s.humanTakeover} messages={s.messages.map((m) => ({ role: m.role, content: m.content }))} />
-          ))}{!sessions.length && <p className="text-cream/50">Nenhuma conversa ainda.</p>}</div>
-        )}
-
-        {aba === "integracoes" && isAdmin && <Integrations items={await listConfig()} appUrl={await getConfig("APP_URL")} />}
-
-        {aba === "config" && isAdmin && (
-          <div className="space-y-6">
-            <SettingsForm promoLimit={slots.limit} used={slots.used} />
-            <div className="glass max-w-md rounded-3xl p-6"><h3 className="mb-3 font-display text-2xl">Exportar (Excel/CSV)</h3>
-              <div className="flex flex-wrap gap-2">{[["leads", "Leads"], ["titulos", "Sócios e títulos"], ["pagamentos", "Pagamentos"]].map(([k, l]) => <a key={k} href={`/api/admin/export?tipo=${k}`} className="rounded-full border border-aqua/40 px-4 py-2 text-sm text-aqua">{l}</a>)}</div></div>
-          </div>
-        )}
-      </main>
-    </div>
+          )}
+        </Panel>
+        <Panel title="Conversas por canal" sub="Clientes que escreveram no período">
+          {channels.length === 0 ? <Empty icon={<MessageCircle size={20} />} title="Sem conversas no período" /> : (
+            <ul className="grid gap-4">{channels.map((c) => (
+              <li key={c.key}><div className="mb-1.5 flex justify-between text-[13.5px]"><span className="font-semibold">{c.label}</span><b className="num">{c.value}</b></div>
+                <div className="h-2.5 overflow-hidden rounded-full" style={{ background: "var(--raise)" }}><div className="h-full rounded-full" style={{ width: `${(c.value / maxCh) * 100}%`, background: "linear-gradient(90deg, var(--brand), var(--brand-hi))" }} /></div></li>))}
+              <li className="a-faint border-t pt-3 text-xs" style={{ borderColor: "var(--line)" }}>Origem dos leads: {Object.entries(d.bySource).map(([s, n]) => `${sourceL[s] ?? s} ${n}`).join(" · ") || "sem dados"}</li>
+            </ul>
+          )}
+        </Panel>
+      </div>
+      <p className="a-faint mt-8 flex items-center gap-2 text-xs"><Users size={13} />Os valores comparam o período atual com o anterior de mesma duração.</p>
+    </>
   );
 }

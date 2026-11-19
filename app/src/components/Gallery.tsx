@@ -24,7 +24,7 @@ function Lightbox({ list, index, onClose, onNav }: { list: Photo[]; index: numbe
       <AnimatePresence mode="wait">
         <motion.div key={p.src} initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={{ duration: 0.35, ease }}
           className="relative max-h-[84vh] max-w-[92vw]" onClick={(e) => e.stopPropagation()}>
-          <Image src={p.src} alt={catLabels[p.cat]} width={p.w} height={p.h} className="max-h-[84vh] w-auto rounded-2xl object-contain shadow-2xl" priority />
+          <Image src={p.src} alt={catLabels[p.cat]} width={p.w} height={p.h} quality={90} sizes="90vw" className="max-h-[84vh] w-auto rounded-2xl object-contain shadow-2xl" priority />
           <div className="mt-3 flex justify-between text-xs text-cream/60"><span>{catLabels[p.cat]}</span><span>{index + 1} / {list.length}</span></div>
         </motion.div>
       </AnimatePresence>

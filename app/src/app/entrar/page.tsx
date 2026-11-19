@@ -26,7 +26,7 @@ function Login() {
     return d;
   }
   const request = async (e: React.FormEvent) => { e.preventDefault(); const d = await call("/api/auth/otp/request", { phone }); if (d) { setPhone(d.phone); setStep("code"); } };
-  const verify = async (e: React.FormEvent) => { e.preventDefault(); const d = await call("/api/auth/otp/verify", { phone, code }); if (d) window.location.href = next && next.startsWith("/painel") ? next : d.redirect; };
+  const verify = async (e: React.FormEvent) => { e.preventDefault(); const d = await call("/api/auth/otp/verify", { phone, code }); if (d) window.location.href = next && /^\/(painel|portaria)(\/|\?|$)/.test(next) ? next : d.redirect; };
   const field = "w-full rounded-2xl border border-white/15 bg-black/30 px-5 py-4 text-base outline-none transition placeholder:text-cream/35 focus:border-aqua";
 
   return (
@@ -34,7 +34,7 @@ function Login() {
       <WaterCanvas />
       <Link href="/" className="absolute left-6 top-6 z-10 flex items-center gap-2 text-sm text-cream/70 hover:text-white"><ArrowLeft size={16} /> Voltar ao site</Link>
       <motion.div initial={{ opacity: 0, y: 40, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 1, ease }} className="glass relative z-10 w-full max-w-md rounded-[2rem] bg-deep/70 p-8 sm:p-10">
-        <Image src="/fotos/logo.png" alt="Recanto da Lagoa" width={84} height={84} className="mb-5 rounded-2xl bg-white" />
+        <Image src="/brand/logo-escura.png" alt="Recanto da Lagoa" width={140} height={140} className="mb-5 h-auto w-32" />
         <div className="font-display text-3xl font-light">Área do <span className="italic text-aqua">sócio</span></div>
         <p className="mt-2 text-sm text-cream/60">Entre para acompanhar seu título, pagamentos e dependentes.</p>
 

@@ -13,7 +13,7 @@ export async function requestOtp(phone: string) {
 
   const code = String(randomInt(100000, 1000000));
   await db.otpCode.create({
-    data: { phone, codeHash: hash(phone, code), expiresAt: new Date(Date.now() + 10 * 60 * 1000) },
+    data: { phone, codeHash: hash(phone, code), expiresAt: new Date(Date.now() + 5 * 60 * 1000) },
   });
   if (process.env.NODE_ENV !== "production" && !(await conextbotConfigured())) {
     console.log(`[DEV] OTP para ${phone}: ${code}`);

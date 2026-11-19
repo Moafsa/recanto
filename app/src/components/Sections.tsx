@@ -3,7 +3,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import { pick } from "@/lib/photos";
-import { Waves, Ship, Tent, Flame, PartyPopper, Trees, Clock, ShieldCheck, Plus, Minus, Navigation, Camera, Phone, Check, Users, Baby, Sparkles } from "lucide-react";
+import { Waves, Ship, Tent, Flame, PartyPopper, Trees, Clock, ShieldCheck, Plus, Minus, Navigation, Camera, Phone, Check, Users, Baby, Sparkles, MapPin } from "lucide-react";
 import { Counter, Eyebrow, Reveal, ScrollFill, SplitWords, TiltCard, Magnetic, ease } from "./ui";
 import { PARK, TITLE_PLAN, DAILY, HOURS, brl } from "@/lib/park";
 
@@ -268,7 +268,7 @@ export function Location() {
           <div className="mt-8 flex flex-wrap gap-3">
             <a href={`https://www.google.com/maps/dir/?api=1&destination=${PARK.coords.lat},${PARK.coords.lng}`} target="_blank" className="btn-shine inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-aqua to-teal px-6 py-3 text-sm font-bold text-ink"><Navigation size={16} /> Abrir rota</a>
             <a href={PARK.instagram} target="_blank" className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold"><Camera size={16} /> @recantodalagoars</a>
-            <a href={`https://wa.me/${PARK.leo.phone}`} target="_blank" className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold"><Phone size={16} /> {PARK.leo.name} · {PARK.leo.display}</a>
+            <a href={`https://wa.me/${PARK.contact.phone}`} target="_blank" className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold"><Phone size={16} /> WhatsApp · {PARK.contact.display}</a>
           </div>
         </div>
         <div className="relative min-h-[320px] bg-lagoon/30">
@@ -355,14 +355,52 @@ export function LeadForm() {
   );
 }
 
+const IgIcon = (p: React.SVGProps<SVGSVGElement>) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...p}><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4.2" /><circle cx="17.3" cy="6.7" r="1" fill="currentColor" stroke="none" /></svg>
+);
+const WaIcon = (p: React.SVGProps<SVGSVGElement>) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" {...p}><path d="M12.04 2a9.9 9.9 0 0 0-8.5 14.9L2 22l5.25-1.38A9.9 9.9 0 1 0 12.04 2Zm0 1.8a8.1 8.1 0 1 1-4.13 15.08l-.3-.18-3.1.82.83-3.02-.2-.31A8.1 8.1 0 0 1 12.04 3.8Zm-3.2 3.7c-.2 0-.52.07-.8.37-.27.3-1.05 1.03-1.05 2.5s1.08 2.9 1.23 3.1c.15.2 2.1 3.34 5.2 4.55 2.58 1 3.1.8 3.66.75.56-.05 1.8-.74 2.05-1.45.25-.7.25-1.32.18-1.45-.08-.12-.28-.2-.58-.35-.3-.15-1.8-.9-2.08-1-.28-.1-.48-.15-.68.15-.2.3-.78 1-.96 1.2-.18.2-.35.22-.65.07-.3-.15-1.28-.47-2.44-1.5-.9-.8-1.5-1.8-1.68-2.1-.18-.3-.02-.47.13-.62.14-.13.3-.35.45-.52.15-.18.2-.3.3-.5.1-.2.05-.38-.02-.53-.08-.15-.68-1.65-.93-2.25-.24-.58-.5-.5-.68-.5Z" /></svg>
+);
+const chip = "grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-teal/15 text-aqua";
+const social = "grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-white/5 text-cream/80 transition hover:-translate-y-0.5 hover:border-aqua hover:bg-aqua/15 hover:text-aqua";
+
 export function Footer() {
+  const nav: [string, string][] = [["Atrações", "#atracoes"], ["Galeria", "#galeria"], ["Título de sócio", "#socio"], ["Horários", "#horarios"], ["Como chegar", "#local"], ["Dúvidas", "#faq"]];
   return (
-    <footer className="relative overflow-hidden border-t border-white/10 pt-20">
-      <div className="mx-auto flex max-w-7xl flex-col justify-between gap-6 px-6 pb-10 text-sm text-cream/55 sm:flex-row sm:px-10">
-        <div className="flex items-center gap-4"><Image src="/fotos/logo.png" alt="Recanto da Lagoa" width={72} height={72} className="rounded-2xl bg-white" /><div>© {new Date().getFullYear()} Parque e Camping Recanto da Lagoa · Flores da Cunha - RS<br />{PARK.address}</div></div>
-        <div className="flex gap-6"><a href={PARK.instagram} target="_blank" className="hover:text-aqua">Instagram</a><a href="/entrar" className="hover:text-aqua">Área do sócio</a></div>
+    <footer className="relative overflow-hidden border-t border-white/10 pt-16">
+      <div className="mx-auto grid max-w-7xl gap-12 px-6 pb-14 text-sm text-cream/60 sm:px-10 md:grid-cols-[1.4fr_1fr_1.4fr]">
+        <div>
+          <Image src="/brand/logo-escura.png" alt="Recanto da Lagoa" width={160} height={160} className="h-auto w-36" />
+          <p className="mt-5 max-w-xs leading-relaxed">Parque aquático e camping em meio à natureza, a cerca de 5 km do centro de Flores da Cunha.</p>
+          <div className="mt-6 flex gap-3">
+            <a href={PARK.instagram} target="_blank" rel="noopener" aria-label="Instagram" className={social}><IgIcon className="h-5 w-5" /></a>
+            <a href={`https://wa.me/${PARK.contact.phone}`} target="_blank" rel="noopener" aria-label="WhatsApp" className={social}><WaIcon className="h-5 w-5" /></a>
+            <a href={`https://www.google.com/maps/dir/?api=1&destination=${PARK.coords.lat},${PARK.coords.lng}`} target="_blank" rel="noopener" aria-label="Como chegar" className={social}><MapPin className="h-5 w-5" strokeWidth={1.8} /></a>
+          </div>
+        </div>
+        <div>
+          <div className="mb-4 text-xs font-semibold uppercase tracking-[0.2em] text-aqua">Navegação</div>
+          <ul className="grid grid-cols-2 gap-x-6 gap-y-2.5 md:grid-cols-1">
+            {nav.map(([l, h]) => <li key={h}><a href={h} className="transition hover:text-aqua">{l}</a></li>)}
+            <li><a href="/entrar" className="transition hover:text-aqua">Área do sócio</a></li>
+          </ul>
+        </div>
+        <div>
+          <div className="mb-4 text-xs font-semibold uppercase tracking-[0.2em] text-aqua">Contato</div>
+          <ul className="space-y-4">
+            <li className="flex items-start gap-3"><span className={chip}><MapPin size={17} /></span><span className="pt-1.5">{PARK.address}</span></li>
+            <li><a href={`https://wa.me/${PARK.contact.phone}`} target="_blank" rel="noopener" className="group flex items-center gap-3"><span className={chip}><WaIcon className="h-[17px] w-[17px]" /></span><span className="transition group-hover:text-aqua">WhatsApp · {PARK.contact.display}</span></a></li>
+            <li><a href={PARK.instagram} target="_blank" rel="noopener" className="group flex items-center gap-3"><span className={chip}><IgIcon className="h-[17px] w-[17px]" /></span><span className="transition group-hover:text-aqua">@recantodalagoars</span></a></li>
+            <li className="flex items-start gap-3"><span className={chip}><Clock size={17} /></span><span className="pt-1.5">{HOURS.days}, das {HOURS.access}</span></li>
+          </ul>
+        </div>
       </div>
-      <div className="pointer-events-none select-none whitespace-nowrap text-center font-display text-[19vw] font-light italic leading-[0.8] text-white/[.04]">Recanto</div>
+      <div className="border-t border-white/10">
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-6 py-6 text-xs text-cream/45 sm:flex-row sm:items-center sm:justify-between sm:px-10 sm:pr-28">
+          <span>© {new Date().getFullYear()} Parque e Camping Recanto da Lagoa · Flores da Cunha - RS</span>
+          <span>Todos os direitos reservados</span>
+        </div>
+      </div>
     </footer>
   );
 }

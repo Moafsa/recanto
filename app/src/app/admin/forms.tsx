@@ -13,14 +13,14 @@ const field = "w-full rounded-xl border border-white/15 bg-black/30 px-3.5 py-2.
 async function api(url: string, method: string, body?: object) {
   const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const d = await r.json().catch(() => ({}));
-  return { ok: r.ok, ...d } as { ok: boolean; error?: string; note?: string; number?: number; payUrl?: string };
+  return { ok: r.ok, ...d } as { ok: boolean; error?: string; note?: string; number?: number; code?: string; payUrl?: string };
 }
 
 /* ───────── novo sócio (modal) ───────── */
 export function NewMember({ lead, label = "Novo sócio" }: { lead?: { id: string; name: string | null; phone: string | null; email: string | null }; label?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ name: lead?.name ?? "", phone: lead?.phone ?? "", email: lead?.email ?? "", cpf: "", installments: 3, lot: "", chargeMode: "MANUAL", notes: "" });
+  const [f, setF] = useState({ name: lead?.name ?? "", phone: lead?.phone ?? "", email: lead?.email ?? "", cpf: "", installments: 3, lot: "", chargeMode: "MANUAL", billingType: "PIX", notes: "" });
   const [deps, setDeps] = useState<DepDraft[]>([]);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [done, setDone] = useState<string | null>(null);
   const set = (k: string, v: string | number) => setF((x) => ({ ...x, [k]: v }));
@@ -32,12 +32,12 @@ export function NewMember({ lead, label = "Novo sócio" }: { lead?: { id: string
     setBusy(true);
     const r = await api("/api/admin/members", "POST", {
       name: f.name, phone: f.phone || undefined, email: f.email || undefined, cpf: f.cpf || undefined,
-      installments: Number(f.installments), lot: f.lot || undefined, chargeMode: f.chargeMode, notes: f.notes || undefined, leadId: lead?.id,
+      installments: Number(f.installments), lot: f.lot || undefined, chargeMode: f.chargeMode, billingType: f.billingType, notes: f.notes || undefined, leadId: lead?.id,
       dependents: deps.map((d) => ({ ...d })),
     });
     setBusy(false);
     if (!r.ok) return setErr(r.error || "Erro");
-    setDone(`Título nº ${String(r.number).padStart(3, "0")} criado.${r.payUrl ? ` Fatura: ${r.payUrl}` : ""}`);
+    setDone(`Título ${r.code ?? String(r.number).padStart(3, "0")} criado.${r.payUrl ? ` Fatura: ${r.payUrl}` : ""}`);
     router.refresh();
   }
 
@@ -65,6 +65,7 @@ export function NewMember({ lead, label = "Novo sócio" }: { lead?: { id: string
                   </select>
                   <select value={f.lot} onChange={(e) => set("lot", e.target.value)} className={`${field} bg-deep`}><option value="">Lote automático</option><option value="PROMO">Promocional</option><option value="NORMAL">Normal</option></select>
                   <select value={f.chargeMode} onChange={(e) => set("chargeMode", e.target.value)} className={`${field} bg-deep`}><option value="MANUAL">Cobrança manual (dinheiro / PIX direto)</option><option value="ASAAS">Gerar cobrança no Asaas</option></select>
+                  {f.chargeMode === "ASAAS" && <select value={f.billingType} onChange={(e) => set("billingType", e.target.value)} className={`${field} bg-deep`} aria-label="Forma de pagamento"><option value="PIX">Pagamento por PIX</option><option value="BOLETO">Pagamento por boleto</option><option value="CREDIT_CARD">Cartão (soma a taxa do cartão)</option></select>}
                 </div>
                 <div>
                   <div className="mb-2 flex items-center justify-between text-xs text-cream/60">Dependentes (nascimento e CPF obrigatórios)<button type="button" onClick={() => setDeps([...deps, emptyDep()])} className="flex items-center gap-1 text-aqua"><Plus size={13} />Adicionar</button></div>

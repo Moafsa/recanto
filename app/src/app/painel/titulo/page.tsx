@@ -11,6 +11,7 @@ export default function Contratar() {
   const [name, setName] = useState("");
   const [cpf, setCpf] = useState("");
   const [inst, setInst] = useState<3 | 6 | 12>(3);
+  const [pay, setPay] = useState<"PIX" | "BOLETO" | "CREDIT_CARD">("PIX");
   const [deps, setDeps] = useState<DepDraft[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -21,7 +22,7 @@ export default function Contratar() {
     if (cpf.replace(/\D/g, "").length === 11 && !cpfValid(cpf)) return setErr("CPF do titular inválido");
     if (deps.some((d) => !draftValid(d))) return setErr("Complete nome, data de nascimento e CPF válido de cada dependente (ou remova a linha).");
     setBusy(true);
-    const r = await fetch("/api/titles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, cpf, installments: inst, dependents: deps.map((d) => ({ name: d.name, relation: d.relation, birthDate: d.birthDate, cpf: d.cpf })) }) });
+    const r = await fetch("/api/titles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, cpf, installments: inst, billingType: pay, dependents: deps.map((d) => ({ name: d.name, relation: d.relation, birthDate: d.birthDate, cpf: d.cpf })) }) });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) return setErr(d.error || "Erro ao contratar");
@@ -49,6 +50,15 @@ export default function Contratar() {
             </div>
           </div>
           <div>
+            <div className="mb-2 text-sm text-cream/60">Forma de pagamento</div>
+            <div className="grid grid-cols-3 gap-2">
+              {([["PIX", "PIX"], ["BOLETO", "Boleto"], ["CREDIT_CARD", "Cartão"]] as const).map(([k, l]) => (
+                <button type="button" key={k} onClick={() => setPay(k)} aria-pressed={pay === k} className={`rounded-2xl border px-3 py-3 text-sm font-semibold transition ${pay === k ? "border-aqua bg-aqua/15 text-aqua" : "border-white/15"}`}>{l}</button>
+              ))}
+            </div>
+            {pay === "CREDIT_CARD" && <p className="mt-2 text-xs text-sun">No cartão é somada a taxa da operadora em cada cobrança (entrada e parcelas). Por PIX ou boleto o valor é exatamente o informado acima.</p>}
+          </div>
+          <div>
             <div className="mb-2 flex items-center justify-between text-sm text-cream/60">Dependentes (nascimento e CPF obrigatórios)
               <button type="button" onClick={() => setDeps([...deps, emptyDep()])} className="flex items-center gap-1 text-aqua"><Plus size={14} /> Adicionar</button></div>
             <div className="space-y-2">
@@ -57,7 +67,7 @@ export default function Contratar() {
           </div>
           {err && <p className="text-sm text-coral">{err}</p>}
           <button disabled={busy} className="btn-shine w-full rounded-full bg-gradient-to-r from-sun to-coral py-4 font-bold text-ink disabled:opacity-60">{busy ? "Gerando cobrança…" : "Confirmar e pagar entrada"}</button>
-          <p className="text-center text-xs text-cream/45">Você será levado à fatura do Asaas (PIX ou boleto).</p>
+          <p className="text-center text-xs text-cream/45">Você será levado à fatura do Asaas para pagar a entrada.</p>
         </form>
       </div>
     </div>

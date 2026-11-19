@@ -11,6 +11,7 @@ const schema = z.object({
   installments: z.union([z.literal(3), z.literal(6), z.literal(12)]),
   cpf: z.string().transform((s) => s.replace(/\D/g, "")).refine((s) => s.length === 11 || s.length === 14, "CPF/CNPJ inválido"),
   name: z.string().min(3),
+  billingType: z.enum(["PIX", "BOLETO", "CREDIT_CARD"]).default("PIX"),
   dependents: z.array(z.object({
     name: z.string().min(2),
     relation: z.enum(["SPOUSE", "CHILD", "FATHER", "MOTHER", "IN_LAW"]),
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
   const title = await createTitle({ holderId: user.id, installments: body.data.installments, dependents: body.data.dependents });
 
   try {
-    const { entryUrl } = await chargeTitle(title.id, body.data.cpf);
+    const { entryUrl } = await chargeTitle(title.id, body.data.cpf, body.data.billingType);
     return NextResponse.json({ ok: true, titleId: title.id, payUrl: entryUrl, lot: title.lot });
   } catch (e) {
     await db.title.update({ where: { id: title.id }, data: { status: "CANCELLED" } });

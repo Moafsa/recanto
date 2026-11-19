@@ -53,7 +53,7 @@ export default function Hero() {
         ].map((c, i) => (
           <motion.div key={i} initial={{ opacity: 0, y: 60, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: c.d, duration: 1.2, ease }} className={`absolute ${c.cls}`}>
             <div className="floaty relative h-full w-full overflow-hidden rounded-3xl border-[3px] border-white/80 shadow-2xl shadow-black/50" style={{ animationDelay: `${i * -1.7}s` }}>
-              <Image src={c.src} alt="" fill sizes="20vw" className="object-cover" priority={i < 2} />
+              <Image src={c.src} alt="" fill sizes="(min-width:1280px) 36vw, 600px" quality={90} className="object-cover" priority={i < 2} />
             </div>
           </motion.div>
         ))}

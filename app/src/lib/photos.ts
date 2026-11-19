@@ -16,4 +16,4 @@ export const catLabels: Record<string, string> = {
 
 export const allPhotos: Photo[] = Object.entries(photos).flatMap(([cat, list]) => list.map((p) => ({ ...p, cat })));
 export const pick = (cat: keyof typeof data, i = 0) => photos[cat][i % photos[cat].length].src;
-export const LOGO = "/fotos/logo.png";
+export const LOGO = "/brand/logo-escura.png";

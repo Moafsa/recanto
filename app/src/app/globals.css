@@ -52,7 +52,7 @@ body::after {
 /* botão com brilho que percorre */
 .btn-shine { position: relative; overflow: hidden; isolation: isolate; }
 .btn-shine::after {
-  content: ""; position: absolute; inset: 0; z-index: -1;
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / .55) 50%, transparent 70%);
   transform: translateX(-120%); transition: transform .8s;
 }
@@ -94,3 +94,102 @@ html::-webkit-scrollbar-track { background: var(--color-ink); border-left: 1px s
 /* esconde a barra em faixas de rolagem horizontal que já têm indicador */
 .scroll-none { scrollbar-width: none; } .scroll-none::-webkit-scrollbar { display: none; }
 select, option { color-scheme: dark; }
+
+/* ═════════ ADMIN / CRM ═════════
+   Um acento (azul da marca), neutros azulados, status só para estado.
+   Raios: controles 10px, cartões 16px, chips de status em pílula. */
+body:has(.adm) { background: #0b0f17; overflow-x: hidden; }
+body:has(.adm)::after { display: none; }
+body:has(.adm)::-webkit-scrollbar-track, html:has(.adm)::-webkit-scrollbar-track { background: #0b0f17; }
+.adm {
+  --bg: #0b0f17; --panel: #111826; --panel-2: #0e1420; --raise: #172033; --line: #1d2638; --line-2: #2b3650;
+  --text: #e8edf5; --muted: #8e9bb0; --faint: #66738a;
+  --brand: #1d6ae0; --brand-hi: #2f7df0; --brand-text: #7db3ff; --brand-soft: rgb(47 125 240 / .14);
+  --ok: #3ccf86; --warn: #f2ac40; --bad: #f2645c;
+  --r-ctl: 10px; --r-card: 16px;
+  min-height: 100dvh; background: var(--bg); color: var(--text); font-size: 14px; font-feature-settings: "tnum" 1, "cv11" 1;
+  background-image: radial-gradient(900px 400px at 85% -10%, rgb(47 125 240 / .09), transparent 60%);
+}
+.adm * { scrollbar-width: thin; scrollbar-color: #2b3650 transparent; }
+.adm ::-webkit-scrollbar-thumb { background: #2b3650; background-clip: padding-box; border: 2px solid transparent; border-radius: 99px; }
+.adm ::-webkit-scrollbar-thumb:hover { background: #3a4868; background-clip: padding-box; border: 2px solid transparent; }
+.adm ::selection { background: var(--brand); color: #fff; }
+.adm .num { font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+
+@layer components {
+.a-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); }
+.a-card-flat { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-card); }
+.a-h { font-size: 12px; font-weight: 700; letter-spacing: .02em; color: var(--muted); }
+.a-title { font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+.a-muted { color: var(--muted); } .a-faint { color: var(--faint); }
+
+.a-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: var(--r-ctl); font-size: 13px; font-weight: 650; white-space: nowrap; border: 1px solid var(--line-2); background: var(--raise); color: var(--text); transition: background .15s, border-color .15s, transform .08s; cursor: pointer; }
+.a-btn:hover { background: #1d2943; border-color: #3a4868; }
+.a-btn:active { transform: translateY(1px); }
+.a-btn:disabled { opacity: .5; cursor: not-allowed; }
+.a-btn:focus-visible, .a-input:focus-visible, .a-nav a:focus-visible { outline: 2px solid var(--brand-hi); outline-offset: 2px; }
+.a-btn-primary { background: var(--brand); border-color: var(--brand-hi); color: #fff; }
+.a-btn-primary:hover { background: var(--brand-hi); border-color: #5b9bf5; }
+.a-btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.a-btn-ghost:hover { background: var(--raise); color: var(--text); border-color: transparent; }
+.a-btn-danger { color: var(--bad); }
+.a-btn-sm { height: 30px; padding: 0 10px; font-size: 12px; }
+.a-icon-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-ctl); color: var(--muted); transition: background .15s, color .15s; cursor: pointer; }
+.a-icon-btn:hover { background: var(--raise); color: var(--text); }
+
+.a-input { width: 100%; height: 38px; padding: 0 12px; border-radius: var(--r-ctl); background: var(--panel-2); border: 1px solid var(--line-2); color: var(--text); font-size: 14px; outline: none; transition: border-color .15s; color-scheme: dark; }
+.a-input::placeholder { color: var(--faint); }
+.a-input:focus { border-color: var(--brand-hi); }
+textarea.a-input { height: auto; padding: 10px 12px; line-height: 1.5; resize: vertical; }
+select.a-input { padding-right: 28px; }
+.a-label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+
+.a-chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 99px; font-size: 11.5px; font-weight: 650; white-space: nowrap; background: var(--raise); color: var(--muted); border: 1px solid var(--line); }
+.a-chip.ok { color: var(--ok); background: rgb(60 207 134 / .1); border-color: rgb(60 207 134 / .25); }
+.a-chip.warn { color: var(--warn); background: rgb(242 172 64 / .1); border-color: rgb(242 172 64 / .25); }
+.a-chip.bad { color: var(--bad); background: rgb(242 100 92 / .1); border-color: rgb(242 100 92 / .25); }
+.a-chip.brand { color: var(--brand-text); background: var(--brand-soft); border-color: rgb(47 125 240 / .3); }
+
+.a-th { padding: 10px 14px; text-align: left; font-size: 11.5px; font-weight: 700; color: var(--faint); white-space: nowrap; border-bottom: 1px solid var(--line); background: var(--panel-2); position: sticky; top: 0; }
+.a-td { padding: 11px 14px; font-size: 13.5px; border-bottom: 1px solid var(--line); }
+.a-tr:hover .a-td { background: rgb(255 255 255 / .02); }
+.a-skel { background: linear-gradient(90deg, var(--raise), #1f2a42, var(--raise)); background-size: 200% 100%; animation: a-shimmer 1.4s linear infinite; border-radius: 8px; }
+@keyframes a-shimmer { to { background-position: -200% 0; } }
+
+}
+
+/* ── adapta componentes antigos (tema escuro/teal do site) para o admin ── */
+.adm .glass { background: var(--panel); border: 1px solid var(--line); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.adm .font-display { font-family: var(--font-sans); font-weight: 700; letter-spacing: -.015em; }
+.adm .text-aqua { color: var(--brand-text); }
+.adm .text-teal { color: var(--brand-text); }
+.adm .text-sun { color: var(--warn); } .adm .text-coral { color: var(--bad); }
+.adm .text-ink { color: #fff; }
+.adm .bg-aqua { background: var(--brand); color: #fff; }
+.adm .bg-teal\/20, .adm .bg-teal\/25 { background: var(--brand-soft); }
+.adm .bg-sun\/20, .adm .bg-sun\/25 { background: rgb(242 172 64 / .12); } .adm .bg-sun\/10 { background: rgb(242 172 64 / .08); }
+.adm .bg-coral\/25, .adm .bg-coral\/20, .adm .bg-coral\/30 { background: rgb(242 100 92 / .13); } .adm .bg-coral\/10 { background: rgb(242 100 92 / .08); } .adm .bg-coral { background: var(--bad); color: #fff; }
+.adm [class*="text-cream"] { color: var(--muted); }
+.adm .text-cream\/80, .adm .text-cream\/75, .adm .text-cream\/70 { color: #b9c4d6; }
+.adm .bg-deep, .adm .bg-ink { background: var(--panel); }
+.adm .bg-black\/30, .adm .bg-black\/20, .adm .bg-black\/25 { background: var(--panel-2); }
+.adm [class*="border-white/"] { border-color: var(--line-2); }
+.adm .divide-white\/5 > * + * { border-color: var(--line); }
+.adm .bg-white\/10, .adm .bg-white\/\[\.06\] { background: var(--raise); }
+.adm [class*="border-aqua"] { border-color: rgb(47 125 240 / .45); }
+.adm [class*="border-coral"] { border-color: rgb(242 100 92 / .5); }
+.adm [class*="border-sun"] { border-color: rgb(242 172 64 / .4); }
+.adm .bg-gradient-to-r, .adm .bg-gradient-to-br { background-image: linear-gradient(90deg, var(--brand), #4d92f5); }
+.adm .from-sun.to-coral { background-image: linear-gradient(90deg, var(--brand), var(--brand-hi)); color: #fff; }
+.adm .rounded-3xl { border-radius: var(--r-card); } .adm .rounded-2xl { border-radius: 12px; }
+.adm select.rounded-full, .adm input.rounded-full { color-scheme: dark; }
+
+@media print {
+  .no-print { display: none !important; }
+  body, html { background: #fff !important; }
+  body::after { display: none !important; }
+}
+
+/* chat da Pérola dentro do admin/painel: mesmo fundo dos cartões */
+.adm [class*="bg-[#06222b]"] { background: var(--panel); }
+.adm [class*="bg-[#06222b]"] .bg-white\/10 { background: var(--raise); }

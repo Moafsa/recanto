@@ -32,7 +32,7 @@ export default function Nav() {
       >
         <div className={`mx-auto flex max-w-7xl items-center justify-between rounded-full px-5 py-2.5 transition-all duration-500 sm:px-7 ${scrolled ? "glass mx-3 max-w-6xl shadow-2xl shadow-black/30 sm:mx-auto" : ""}`}>
           <Link href="/" className="flex items-center gap-2.5">
-            <span className="relative grid h-11 w-11 place-items-center overflow-hidden rounded-full bg-white shadow-lg shadow-black/30"><Image src="/fotos/logo.png" alt="Recanto da Lagoa" width={44} height={44} className="h-full w-full scale-[1.9] object-cover object-[8%_50%]" /></span>
+            <Image src="/brand/icone.png" alt="Recanto da Lagoa" width={64} height={64} className="h-14 w-14 rounded-2xl shadow-lg shadow-black/30 sm:h-16 sm:w-16" />
             <span className="font-display text-xl font-semibold leading-none tracking-tight">Recanto<span className="text-aqua"> da Lagoa</span></span>
           </Link>
           <nav className="hidden items-center gap-8 lg:flex">
@@ -44,7 +44,7 @@ export default function Nav() {
           </nav>
           <div className="flex items-center gap-3">
             <Link href="/entrar" className="hidden text-sm font-semibold text-cream/80 transition hover:text-white sm:block">Entrar</Link>
-            <Magnetic><a href="#socio" className="btn-shine rounded-full bg-gradient-to-r from-sun to-coral px-5 py-2.5 text-sm font-bold text-ink shadow-lg shadow-coral/25">Quero ser sócio</a></Magnetic>
+            <Magnetic><a href="#socio" className="btn-shine inline-block rounded-full bg-gradient-to-r from-sun to-coral px-5 py-2.5 text-sm font-bold text-ink shadow-lg shadow-coral/25">Quero ser sócio</a></Magnetic>
             <button onClick={() => setOpen(true)} className="grid h-10 w-10 place-items-center rounded-full glass lg:hidden" aria-label="Menu"><Menu size={18} /></button>
           </div>
         </div>

@@ -1,15 +1,16 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bot, MessageCircle, CreditCard, Mail, Globe, Copy, Check, Trash2 } from "lucide-react";
+import { Bot, MessageCircle, CreditCard, Mail, Globe, Copy, Check, Trash2, Clock } from "lucide-react";
 
 type Item = { key: string; group: string; label: string; help?: string; secret: boolean; options?: { value: string; label: string }[]; value: string; masked: string; source: string };
 
-const groups: { id: string; title: string; icon: React.ReactNode; desc: string; test?: "ia" | "asaas" | "whatsapp" | "smtp"; testInput?: string }[] = [
+const groups: { id: string; title: string; icon: React.ReactNode; desc: string; test?: "ia" | "asaas" | "whatsapp" | "smtp" | "relatorio"; testInput?: string }[] = [
   { id: "ia", title: "Inteligência artificial (Pérola)", icon: <Bot size={20} />, desc: "Responde clientes no site, no painel do sócio e no WhatsApp.", test: "ia" },
   { id: "whatsapp", title: "WhatsApp · ConextBot", icon: <MessageCircle size={20} />, desc: "API oficial da Meta via ConextBot: envia o código de login e conversa com clientes.", test: "whatsapp", testInput: "WhatsApp para receber o teste" },
   { id: "asaas", title: "Pagamentos · Asaas", icon: <CreditCard size={20} />, desc: "Gera entrada e parcelas do título (PIX/boleto) e recebe as baixas automáticas.", test: "asaas" },
   { id: "smtp", title: "E-mail · SMTP", icon: <Mail size={20} />, desc: "Envia e-mails ao sócio (ex.: título ativado).", test: "smtp", testInput: "E-mail para receber o teste" },
+  { id: "relatorio", title: "Resumo diário do dia", icon: <Clock size={20} />, desc: "Todo fim de dia envia ao dono quantos entraram em contato, quantos fecharam e quantos faltam fechar.", test: "relatorio", testInput: "E-mail para receber o resumo agora (vazio = destinatários salvos)" },
   { id: "google", title: "Login com Google", icon: <Globe size={20} />, desc: "Permite entrar com a conta Google." },
   { id: "geral", title: "Geral", icon: <Globe size={20} />, desc: "Endereço público do site." },
 ];

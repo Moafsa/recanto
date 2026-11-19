@@ -16,6 +16,7 @@ const schema = z.object({
   installments: z.union([z.literal(3), z.literal(6), z.literal(12)]),
   lot: z.enum(["PROMO", "NORMAL"]).optional(),
   chargeMode: z.enum(["ASAAS", "MANUAL"]).default("MANUAL"),
+  billingType: z.enum(["PIX", "BOLETO", "CREDIT_CARD"]).default("PIX"),
   leadId: z.string().optional(),
   notes: z.string().optional(),
   dependents: z.array(z.object({ name: z.string().min(2), relation: z.enum(["SPOUSE", "CHILD", "FATHER", "MOTHER", "IN_LAW"]), birthDate: z.string(), cpf: z.string() })).default([]),
@@ -41,12 +42,12 @@ export async function POST(req: Request) {
   const title = await createTitle({ holderId: user.id, installments: d.installments, lot: d.lot, dependents: d.dependents, notes: d.notes });
   let payUrl: string | undefined;
   try {
-    if (d.chargeMode === "ASAAS") payUrl = (await chargeTitle(title.id, cpf!)).entryUrl;
+    if (d.chargeMode === "ASAAS") payUrl = (await chargeTitle(title.id, cpf!, d.billingType)).entryUrl;
     else await scheduleLocalPayments(title.id);
   } catch (e) {
     await db.title.update({ where: { id: title.id }, data: { status: "CANCELLED" } });
     return NextResponse.json({ error: `Falha ao gerar cobrança: ${(e as Error).message}` }, { status: 502 });
   }
   if (d.leadId) await db.lead.update({ where: { id: d.leadId }, data: { status: "WON" } }).catch(() => {});
-  return NextResponse.json({ ok: true, titleId: title.id, number: title.number, payUrl });
+  return NextResponse.json({ ok: true, titleId: title.id, number: title.number, code: title.code, payUrl });
 }

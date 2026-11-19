@@ -57,18 +57,19 @@ export const draftValid = (d: DepDraft) => d.name.trim().length >= 2 && birthVal
 /** Formulário "adicionar dependente" para um título existente (painel do sócio e admin). */
 export function DepAddForm({ titleId }: { titleId: string }) {
   const router = useRouter();
-  const [d, setD] = useState<DepDraft>(emptyDep());
+  const [d, setD] = useState<DepDraft>(emptyDep()); const [phone, setPhone] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   async function add(e: React.FormEvent) {
     e.preventDefault(); if (!draftValid(d)) return setErr("Preencha nome, data de nascimento e um CPF válido."); setBusy(true); setErr("");
-    const r = await fetch("/api/dependents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ titleId, ...d }) });
+    const r = await fetch("/api/dependents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ titleId, ...d, phone: phone || undefined }) });
     const j = await r.json().catch(() => ({})); setBusy(false);
     if (!r.ok) return setErr(j.error || "Não foi possível adicionar.");
-    setD(emptyDep()); router.refresh();
+    setD(emptyDep()); setPhone(""); router.refresh();
   }
   return (
     <form onSubmit={add} className="mt-3 space-y-2">
       <DepFields value={d} onChange={setD} />
+      <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" aria-label="WhatsApp do dependente (opcional)" placeholder="WhatsApp do dependente (opcional): a Pérola passa a reconhecê-lo" className="w-full rounded-xl border border-white/15 bg-black/30 px-3.5 py-2.5 text-sm outline-none focus:border-aqua" />
       <div className="flex items-center gap-3"><button disabled={busy} className="flex items-center gap-1 rounded-xl bg-aqua px-4 py-2 text-sm font-bold text-ink disabled:opacity-60"><Plus size={15} />Vincular dependente</button>{err && <span className="text-sm text-coral">{err}</span>}</div>
     </form>
   );

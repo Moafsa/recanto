@@ -4,7 +4,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypt
 import { db } from "./db";
 
 export type CfgDef = {
-  key: string; group: "geral" | "ia" | "whatsapp" | "asaas" | "google" | "smtp";
+  key: string; group: "geral" | "ia" | "whatsapp" | "asaas" | "google" | "smtp" | "relatorio";
   label: string; help?: string; secret?: boolean; env?: string; default?: string;
   options?: { value: string; label: string }[];
 };
@@ -13,6 +13,7 @@ export const CFG: CfgDef[] = [
   { key: "APP_URL", group: "geral", label: "Endereço do site (URL)", help: "Ex.: https://www.recantodalagoa.com.br — usado nos webhooks e no login Google.", env: "APP_URL", default: "http://localhost:3000" },
 
   { key: "AI_PROVIDER", group: "ia", label: "Provedor de IA", env: "AI_PROVIDER", default: "openai", options: [{ value: "openai", label: "OpenAI (ChatGPT)" }, { value: "anthropic", label: "Anthropic (Claude)" }] },
+  { key: "AI_MEDIA_ENABLED", group: "ia", label: "Entender áudios e fotos", help: "Ligado: a Pérola ouve áudios (transcrição) e vê fotos enviadas no WhatsApp. O conteúdo é enviado ao provedor de IA. O áudio exige a chave da OpenAI.", env: "AI_MEDIA_ENABLED", default: "true", options: [{ value: "true", label: "Ligado" }, { value: "false", label: "Desligado" }] },
   { key: "OPENAI_API_KEY", group: "ia", label: "Chave da OpenAI", help: "Começa com sk-… (platform.openai.com/api-keys)", secret: true, env: "OPENAI_API_KEY" },
   { key: "OPENAI_MODEL", group: "ia", label: "Modelo OpenAI", env: "OPENAI_MODEL", default: "gpt-4.1-mini" },
   { key: "ANTHROPIC_API_KEY", group: "ia", label: "Chave da Anthropic", help: "Só se escolher Claude como provedor.", secret: true, env: "ANTHROPIC_API_KEY" },
@@ -22,10 +23,18 @@ export const CFG: CfgDef[] = [
   { key: "CONEXTBOT_API_KEY", group: "whatsapp", label: "API Key do ConextBot", help: "Portal Dev → Meu Número WhatsApp → API Keys (cxk_…).", secret: true, env: "CONEXTBOT_API_KEY" },
   { key: "CONEXTBOT_OTP_TEMPLATE", group: "whatsapp", label: "Template do código de login", help: "Nome do template de autenticação aprovado na Meta. Vazio = texto simples (só funciona na janela de 24h).", env: "CONEXTBOT_OTP_TEMPLATE" },
   { key: "CONEXTBOT_OTP_TEMPLATE_LANG", group: "whatsapp", label: "Idioma do template", env: "CONEXTBOT_OTP_TEMPLATE_LANG", default: "pt_BR" },
+  { key: "WA_REPLY_DELAY", group: "whatsapp", label: "Espera antes de responder (segundos)", help: "Se o cliente mandar várias mensagens seguidas, a Pérola espera este tempo de silêncio e responde tudo de uma vez. Entre 1 e 20.", env: "WA_REPLY_DELAY", default: "7" },
+  { key: "FOLLOWUP_ENABLED", group: "whatsapp", label: "Follow-up automático de vendas", help: "Ligado: a Pérola retoma a conversa de quem demonstrou interesse e sumiu, até 2 vezes, só dentro da janela de 24h do WhatsApp e entre 8h e 21h. Depois que a janela fecha, vira uma tarefa para a equipe.", env: "FOLLOWUP_ENABLED", default: "true", options: [{ value: "true", label: "Ligado" }, { value: "false", label: "Desligado" }] },
+  { key: "CONEXTBOT_FOLLOWUP_TEMPLATE", group: "whatsapp", label: "Template de retomada de vendas", help: "Nome do template de marketing aprovado na Meta, enviado UMA vez ao lead interessado quando a janela de 24h fecha sem resposta. Variável {{1}} = primeiro nome. Vazio (padrão) = não envia template, só cria tarefa para a equipe. Ex.: recanto_retomada_titulo. Só é enviado se estiver APROVADO.", env: "CONEXTBOT_FOLLOWUP_TEMPLATE", default: "" },
   { key: "CONEXTBOT_WEBHOOK_SECRET", group: "whatsapp", label: "Segredo do webhook", help: "Configure o mesmo valor no header x-webhook-secret do ConextBot.", secret: true, env: "CONEXTBOT_WEBHOOK_SECRET" },
 
   { key: "ASAAS_ENV", group: "asaas", label: "Ambiente", env: "ASAAS_ENV", default: "sandbox", options: [{ value: "sandbox", label: "Teste (sandbox)" }, { value: "production", label: "Produção" }] },
   { key: "ASAAS_API_KEY", group: "asaas", label: "Chave de API do Asaas", help: "Asaas → Integrações → Chave de API ($aact_…).", secret: true, env: "ASAAS_API_KEY" },
+  { key: "ASAAS_CARD_PASS_FEE", group: "asaas", label: "Cartão: cliente paga a taxa", help: "Ligado: a taxa da operadora é somada à fatura do cartão e o parque recebe o valor cheio.", env: "ASAAS_CARD_PASS_FEE", default: "true", options: [{ value: "true", label: "Sim, repassar ao cliente" }, { value: "false", label: "Não, o parque absorve" }] },
+  { key: "ASAAS_CARD_FEE_PERCENT", group: "asaas", label: "Cartão: taxa percentual (%)", help: "Taxa do Asaas no cartão à vista (confira no seu contrato). Padrão de tabela: 2,99.", env: "ASAAS_CARD_FEE_PERCENT", default: "2.99" },
+  { key: "ASAAS_CARD_FEE_FIXED", group: "asaas", label: "Cartão: taxa fixa por cobrança (R$)", help: "Valor fixo por transação. Padrão de tabela: 0,49.", env: "ASAAS_CARD_FEE_FIXED", default: "0.49" },
+  { key: "ASAAS_SPLIT_WALLET_ID", group: "asaas", label: "Taxa da plataforma: carteira (walletId)", help: "walletId da conta Asaas que recebe a taxa de manutenção. Vazio = sem repasse. Vale só para cobranças novas.", env: "ASAAS_SPLIT_WALLET_ID" },
+  { key: "ASAAS_SPLIT_PERCENT", group: "asaas", label: "Taxa da plataforma: percentual (%)", help: "Percentual de cada cobrança repassado automaticamente à carteira acima. Ex.: 5 ou 7,5.", env: "ASAAS_SPLIT_PERCENT" },
   { key: "ASAAS_WEBHOOK_TOKEN", group: "asaas", label: "Token do webhook", help: "Crie um token qualquer e informe o mesmo no webhook do Asaas.", secret: true, env: "ASAAS_WEBHOOK_TOKEN" },
 
   { key: "SMTP_HOST", group: "smtp", label: "Servidor SMTP", help: "Ex.: smtp.gmail.com, smtp.hostinger.com, smtp.sendgrid.net", env: "SMTP_HOST" },
@@ -33,6 +42,11 @@ export const CFG: CfgDef[] = [
   { key: "SMTP_USER", group: "smtp", label: "Usuário", env: "SMTP_USER" },
   { key: "SMTP_PASS", group: "smtp", label: "Senha (ou senha de app)", secret: true, env: "SMTP_PASS" },
   { key: "SMTP_FROM", group: "smtp", label: "Remetente", help: 'Ex.: Recanto da Lagoa <contato@seudominio.com.br>', env: "SMTP_FROM" },
+
+  { key: "REPORT_ENABLED", group: "relatorio", label: "Resumo diário", env: "REPORT_ENABLED", default: "true", options: [{ value: "true", label: "Ligado" }, { value: "false", label: "Desligado" }] },
+  { key: "REPORT_HOUR", group: "relatorio", label: "Horário de envio (hora cheia, Brasília)", help: "Ex.: 19 = 19h. O parque fecha às 18h30.", env: "REPORT_HOUR", default: "19" },
+  { key: "REPORT_EMAILS", group: "relatorio", label: "E-mails que recebem o resumo", help: "Separe por vírgula.", env: "REPORT_EMAILS" },
+  { key: "REPORT_WHATSAPP", group: "relatorio", label: "WhatsApp que recebe o resumo", help: "Com DDD, separe por vírgula. Mensagem livre só chega se a pessoa falou com o número do parque nas últimas 24 h.", env: "REPORT_WHATSAPP" },
 
   { key: "GOOGLE_CLIENT_ID", group: "google", label: "Google Client ID", env: "GOOGLE_CLIENT_ID" },
   { key: "GOOGLE_CLIENT_SECRET", group: "google", label: "Google Client Secret", secret: true, env: "GOOGLE_CLIENT_SECRET" },
