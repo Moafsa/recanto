@@ -32,6 +32,7 @@ model User {
   ownedLeads Lead[]    @relation("LeadOwner")
   sellerId   String?   // vendedor que trouxe este cliente (comissiona títulos, renovações e diárias)
   seller     Seller?   @relation("SellerClients", fields: [sellerId], references: [id])
+  sellerProfile Seller? @relation("SellerUser") // se este usuário (role SELLER) é a conta de acesso de um vendedor
 }
 
 model OtpCode {
@@ -344,7 +345,9 @@ model Seller {
   dailyMode  String   @default("PERCENT")
   dailyValue Int      @default(0)
   notes      String?
-  linkVer    Int      @default(0) // versão do link de acesso do vendedor (trocar invalida o anterior)
+  linkVer    Int      @default(0) // versão do link de acesso do vendedor (trocar invalida o anterior e as sessões abertas por ele)
+  userId     String?  @unique // conta (role SELLER) usada para entrar no admin com o link logado
+  user       User?    @relation("SellerUser", fields: [userId], references: [id])
   createdAt  DateTime @default(now())
 
   clients     User[]       @relation("SellerClients")

@@ -1,6 +1,6 @@
 import { Handshake } from "lucide-react";
 import { db } from "@/lib/db";
-import { requireUser } from "@/lib/session";
+import { requirePage } from "@/lib/session";
 import { getConfig } from "@/lib/config";
 import { brl } from "@/lib/park";
 import { fmtBrt } from "@/lib/time";
@@ -15,7 +15,7 @@ const ST: Record<string, [string, "ok" | "warn" | "bad" | undefined]> = {
 };
 
 export default async function Vendedores() {
-  await requireUser(["ADMIN"]);
+  await requirePage(["ADMIN"]);
   const [sellers, sums, clientCounts, leadCounts, commissions, payouts, enabled, hour, appUrl] = await Promise.all([
     db.seller.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }] }),
     db.commission.groupBy({ by: ["sellerId", "status"], _sum: { amountCents: true } }),

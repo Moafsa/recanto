@@ -11,7 +11,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const me = await getSessionUser();
   if (!me) redirect("/entrar?next=/admin");
   if (me.role === "GATE") redirect("/portaria");
-  if (me.role !== "ADMIN" && me.role !== "STAFF") redirect("/painel");
-  const badges = await badgeCounts();
+  if (me.role !== "ADMIN" && me.role !== "STAFF" && me.role !== "SELLER") redirect("/painel");
+  const badges = await badgeCounts(me);
   return <AdminShell user={{ name: me.name || me.email || me.phone || "Usuário", role: me.role }} initialBadges={badges}>{children}</AdminShell>;
 }

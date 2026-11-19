@@ -2,15 +2,17 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { displayMessage } from "@/lib/chat-display";
+import { chatWhere } from "@/lib/seller-scope";
 
 // Lista de conversas para a caixa de entrada. filter: all | need (precisam de você) | human | ai
 export async function GET(req: Request) {
-  if (!(await requireUser(["ADMIN", "STAFF"]))) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  const me = await requireUser(["ADMIN", "STAFF", "SELLER"]);
+  if (!me) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const u = new URL(req.url);
   const filter = u.searchParams.get("filter") || "all", q = (u.searchParams.get("q") || "").trim();
   const digits = q.replace(/\D/g, "");
   const sessions = await db.chatSession.findMany({
-    where: q ? { OR: [{ lead: { is: { name: { contains: q, mode: "insensitive" } } } }, { user: { is: { name: { contains: q, mode: "insensitive" } } } }, ...(digits.length >= 4 ? [{ externalId: { contains: digits } }] : [])] } : undefined,
+    where: { AND: [chatWhere(me), q ? { OR: [{ lead: { is: { name: { contains: q, mode: "insensitive" } } } }, { user: { is: { name: { contains: q, mode: "insensitive" } } } }, ...(digits.length >= 4 ? [{ externalId: { contains: digits } }] : [])] } : {}] },
     orderBy: { updatedAt: "desc" }, take: 120,
     include: { lead: { select: { id: true, name: true, status: true, notes: true } }, user: { select: { name: true } }, messages: { orderBy: { createdAt: "desc" }, take: 1, select: { content: true, role: true, createdAt: true } } },
   });

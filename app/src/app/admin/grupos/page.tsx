@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { UsersRound } from "lucide-react";
 import { db } from "@/lib/db";
-import { requireUser } from "@/lib/session";
+import { requirePage } from "@/lib/session";
 import { brl } from "@/lib/park";
 import { totals } from "@/lib/groups";
 import { fmtBrt } from "@/lib/time";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export const ST: Record<string, [string, "ok" | "warn" | "bad" | undefined]> = { OPEN: ["Montando lista", undefined], INVOICED: ["Fatura gerada", "warn"], PAID: ["Pago", "ok"], CANCELLED: ["Cancelado", "bad"] };
 
 export default async function Grupos() {
-  await requireUser(["ADMIN", "STAFF"]);
+  await requirePage(["ADMIN", "STAFF"]);
   const gs = await db.group.findMany({ orderBy: { createdAt: "desc" }, take: 100, include: { members: { select: { kind: true, enteredAt: true } } } });
   const sellers = await db.seller.findMany({ where: { id: { in: gs.map((g) => g.sellerId).filter(Boolean) as string[] } }, select: { id: true, name: true } });
   return (

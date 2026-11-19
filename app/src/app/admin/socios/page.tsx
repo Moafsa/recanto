@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { requireUser } from "@/lib/session";
+import { requirePage } from "@/lib/session";
 import { brl } from "@/lib/park";
 import { depState } from "@/lib/rules";
 import { NewMember } from "../forms";
@@ -17,7 +17,7 @@ const SORTS: Record<string, object> = {
 };
 
 export default async function Socios({ searchParams }: { searchParams: Promise<{ q?: string; st?: string; page?: string; sort?: string }> }) {
-  const me = await requireUser(["ADMIN", "STAFF"]);
+  const me = await requirePage(["ADMIN", "STAFF"]);
   const sp = await searchParams;
   const q = (sp.q || "").trim().slice(0, 80);
   const st = ["PENDING", "ACTIVE", "OVERDUE", "EXPIRED", "CANCELLED"].includes(sp.st || "") ? sp.st! : "ALL";

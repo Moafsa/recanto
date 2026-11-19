@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
-import { requireUser } from "@/lib/session";
+import { requirePage } from "@/lib/session";
 import { brl } from "@/lib/park";
 import { groupUrl, totals } from "@/lib/groups";
 import { Chip, PageHeader } from "../../ui";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 const fmtPhone = (p: string | null) => (p ? p.replace(/^55(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3") : "—");
 
 export default async function GrupoDetalhe({ params }: { params: Promise<{ id: string }> }) {
-  const me = await requireUser(["ADMIN", "STAFF"]);
+  const me = await requirePage(["ADMIN", "STAFF"]);
   const g = await db.group.findUnique({ where: { id: (await params).id }, include: { members: { orderBy: { createdAt: "asc" } } } });
   if (!g) notFound();
   const t = totals(g, g.members);

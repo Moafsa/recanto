@@ -6,13 +6,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, Columns3, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Plug, ScanLine, Search, Settings, Users, Wallet, X, UserRound, MessagesSquare, Handshake, UsersRound } from "lucide-react";
 import { Avatar, cx } from "./ui";
 
-type Item = { href: string; label: string; icon: React.ComponentType<{ size?: number; strokeWidth?: number }>; adminOnly?: boolean; badge?: "inbox" | "tasks" };
+type Item = { href: string; label: string; icon: React.ComponentType<{ size?: number; strokeWidth?: number }>; adminOnly?: boolean; seller?: boolean; badge?: "inbox" | "tasks" };
 const GROUPS: { title?: string; items: Item[] }[] = [
   { items: [
     { href: "/admin", label: "Painel", icon: LayoutDashboard },
-    { href: "/admin/pipeline", label: "Funil de vendas", icon: Columns3 },
-    { href: "/admin/inbox", label: "Conversas", icon: MessageSquare, badge: "inbox" },
-    { href: "/admin/tarefas", label: "Tarefas", icon: ListChecks, badge: "tasks" },
+    { href: "/admin/pipeline", label: "Funil de vendas", icon: Columns3, seller: true },
+    { href: "/admin/inbox", label: "Conversas", icon: MessageSquare, badge: "inbox", seller: true },
+    { href: "/admin/tarefas", label: "Tarefas", icon: ListChecks, badge: "tasks", seller: true },
     { href: "/portaria", label: "Portaria", icon: ScanLine },
   ] },
   { title: "Operação", items: [
@@ -108,7 +108,7 @@ export default function AdminShell({ user, children, initialBadges }: { user: { 
   const nav = (
     <nav className="a-nav flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4" aria-label="Menu principal">
       {GROUPS.map((g, gi) => {
-        const items = g.items.filter((i) => isAdmin || !i.adminOnly);
+        const items = g.items.filter((i) => (user.role === "SELLER" ? i.seller : isAdmin || !i.adminOnly));
         if (!items.length) return null;
         return (
           <div key={gi}>

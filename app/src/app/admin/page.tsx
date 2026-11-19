@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowRight, CheckCircle2, CircleDollarSign, MessageCircle, Phone, Plus, Sparkles, TrendingUp, UserPlus, Users } from "lucide-react";
-import { requireUser } from "@/lib/session";
+import { requirePage } from "@/lib/session";
 import { dashboard, type Dash } from "@/lib/crm";
 import { brl } from "@/lib/park";
 import { interest as interestL, source as sourceL, channel as channelL } from "@/lib/labels";
@@ -54,7 +54,7 @@ const Legend = ({ items }: { items: { label: string; color: string; value?: numb
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ aba?: string; d?: string }> }) {
   const sp = await searchParams;
   if (sp.aba && LEGACY[sp.aba]) redirect(LEGACY[sp.aba]);
-  const me = await requireUser(["ADMIN", "STAFF"]);
+  const me = await requirePage(["ADMIN", "STAFF"]);
   const days = [7, 30, 90].includes(Number(sp.d)) ? Number(sp.d) : 30;
   const d: Dash = await dashboard(days);
   const k = d.kpi;

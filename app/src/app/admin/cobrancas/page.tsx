@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ExternalLink, Phone, Wallet } from "lucide-react";
 import { db } from "@/lib/db";
-import { requireUser } from "@/lib/session";
+import { requirePage } from "@/lib/session";
 import { brl } from "@/lib/park";
 import { L, billing, payKind, payStatus } from "@/lib/labels";
 import { ago, fmtBrt } from "@/lib/time";
@@ -12,7 +12,7 @@ const FILTERS: [string, string][] = [["ALL", "Todas"], ["PENDING", "Pendentes"],
 const tone = (s: string) => (s === "RECEIVED" ? "ok" : s === "OVERDUE" ? "bad" : s === "PENDING" ? "warn" : undefined) as "ok" | "bad" | "warn" | undefined;
 
 export default async function Cobrancas({ searchParams }: { searchParams: Promise<{ s?: string; q?: string }> }) {
-  await requireUser(["ADMIN", "STAFF"]);
+  await requirePage(["ADMIN", "STAFF"]);
   const sp = await searchParams;
   const s = FILTERS.some(([k]) => k === sp.s) ? sp.s! : "ALL";
   const q = (sp.q || "").trim();

@@ -3,13 +3,15 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { leadValue } from "@/lib/crm";
 import { phoneVariants } from "@/lib/phone";
+import { leadWhere, chatWhere, taskWhere, isSeller } from "@/lib/seller-scope";
 
 // Ficha completa do lead: dados, linha do tempo, tarefas, conversa e (se já for sócio) o título.
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
-  if (!(await requireUser(["ADMIN", "STAFF"]))) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  const me = await requireUser(["ADMIN", "STAFF", "SELLER"]);
+  if (!me) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const { id } = await ctx.params;
-  const lead = await db.lead.findUnique({
-    where: { id },
+  const lead = await db.lead.findFirst({
+    where: { id, ...leadWhere(me) },
     include: {
       activities: { orderBy: { createdAt: "desc" }, take: 60 },
       tasks: { orderBy: [{ doneAt: { sort: "asc", nulls: "first" } }, { dueAt: { sort: "asc", nulls: "last" } }], take: 30 },

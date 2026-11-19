@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { phoneVariants } from "@/lib/phone";
+import { leadWhere, chatWhere, taskWhere, isSeller } from "@/lib/seller-scope";
 
 // Busca global (Ctrl+K): leads, sócios/títulos e conversas.
 export async function GET(req: Request) {
-  if (!(await requireUser(["ADMIN", "STAFF"]))) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  const me = await requireUser(["ADMIN", "STAFF", "SELLER"]);
+  if (!me) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const q = (new URL(req.url).searchParams.get("q") || "").trim();
   if (q.length < 2) return NextResponse.json({ leads: [], members: [], chats: [] });
   const digits = q.replace(/\D/g, "");
@@ -14,9 +16,9 @@ export async function GET(req: Request) {
   const codeQ = q.toUpperCase().replace(/[^A-Z0-9]/g, "");
   const phoneLike = digits.length >= 4 ? [{ phone: { contains: digits } }] : [];
   const [leads, users, sessions] = await Promise.all([
-    db.lead.findMany({ where: { OR: [{ name: like }, { email: like }, ...phoneLike] }, orderBy: { updatedAt: "desc" }, take: 6, select: { id: true, name: true, phone: true, status: true } }),
-    db.user.findMany({ where: { titles: { some: {} }, OR: [{ name: like }, { email: like }, { cpf: { contains: digits || "§" } }, ...phoneLike, ...(codeQ.length >= 3 ? [{ titles: { some: { code: { equals: codeQ, mode: "insensitive" as const } } } }] : [])] }, take: 6, select: { id: true, name: true, phone: true, titles: { select: { number: true, code: true, status: true }, take: 1 } } }),
-    db.chatSession.findMany({ where: { OR: [{ lead: { is: { name: like } } }, { user: { is: { name: like } } }, ...(phones.length ? [{ externalId: { in: phones } }, { externalId: { contains: digits } }] : [])] }, orderBy: { updatedAt: "desc" }, take: 5, select: { id: true, channel: true, externalId: true, lead: { select: { name: true } }, user: { select: { name: true } } } }),
+    db.lead.findMany({ where: { AND: [leadWhere(me), { OR: [{ name: like }, { email: like }, ...phoneLike] }] }, orderBy: { updatedAt: "desc" }, take: 6, select: { id: true, name: true, phone: true, status: true } }),
+    isSeller(me) ? Promise.resolve([] as { id: string; name: string | null; phone: string | null; titles: { code: string | null; number: number }[] }[]) : db.user.findMany({ where: { titles: { some: {} }, OR: [{ name: like }, { email: like }, { cpf: { contains: digits || "§" } }, ...phoneLike, ...(codeQ.length >= 3 ? [{ titles: { some: { code: { equals: codeQ, mode: "insensitive" as const } } } }] : [])] }, take: 6, select: { id: true, name: true, phone: true, titles: { select: { number: true, code: true, status: true }, take: 1 } } }),
+    db.chatSession.findMany({ where: { AND: [chatWhere(me), { OR: [{ lead: { is: { name: like } } }, { user: { is: { name: like } } }, ...(phones.length ? [{ externalId: { in: phones } }, { externalId: { contains: digits } }] : [])] }] }, orderBy: { updatedAt: "desc" }, take: 5, select: { id: true, channel: true, externalId: true, lead: { select: { name: true } }, user: { select: { name: true } } } }),
   ]);
   return NextResponse.json({
     leads: leads.map((l) => ({ id: l.id, name: l.name || l.phone || "Sem nome", sub: l.phone || "", status: l.status })),

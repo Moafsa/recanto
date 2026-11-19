@@ -36,6 +36,11 @@ export default async function VendedorPage({ params }: { params: Promise<{ token
     <>
       <h1 className="text-2xl font-extrabold">Olá, {seller.name.split(" ")[0]}!</h1>
       {!seller.active && <p className="a-muted mt-1 text-[13px]">Seu link de indicação está pausado: novos clientes não são vinculados, mas o que você já tem a receber continua valendo.</p>}
+      {seller.active && (
+        <div className="a-card mt-5 flex flex-wrap items-center justify-between gap-3 p-5">
+          <div><div className="a-title">Funil de vendas, conversas e tarefas</div><p className="a-muted mt-1 text-[12.5px]">Acompanhe seus clientes, responda as conversas e organize seus retornos.</p></div>
+          <a href={`/vendedor/${token}/entrar`} className="a-btn a-btn-primary">Entrar no sistema</a>
+        </div>)}
       <div className="mt-5 grid gap-4 sm:grid-cols-3">
         {[["A receber", brl(sum("PENDING") + sum("PAYING")), seller.pixKey ? "enviado por PIX no fim do dia" : "cadastre sua chave PIX com o parque"], ["Já recebido", brl(sum("PAID")), "PIX enviados"], ["Clientes", String(users + leads), "vinculados a você"]].map(([l, v, n]) => (
           <div key={l} className="a-card p-5"><div className="a-h">{l}</div><div className="num mt-2 text-[24px] font-extrabold leading-none">{v}</div><div className="a-faint mt-1.5 text-xs">{n}</div></div>))}

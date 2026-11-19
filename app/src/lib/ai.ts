@@ -38,7 +38,8 @@ async function resolveActor(channel: Channel, userId: string | null | undefined,
   }
   const isAdmin = user?.role === "ADMIN" && channel === "WHATSAPP"; // modo dono só pelo WhatsApp (número verificado); no site o admin é atendido como cliente
   // número de VENDEDOR ativo (só WhatsApp, número verificado pela plataforma): a Pérola vira auxiliar de vendas
-  const seller = channel === "WHATSAPP" && phone && !isAdmin ? await db.seller.findFirst({ where: { active: true, phone: { in: phoneVariants(phone) } }, select: { id: true } }) : null;
+  // (compara pelas variações do número, com ou sem 55 e 9º dígito, porque o cadastro pode ter sido salvo de qualquer jeito)
+  const seller = channel === "WHATSAPP" && phone && !isAdmin ? (await db.seller.findMany({ where: { active: true, phone: { not: null } }, select: { id: true, phone: true } })).find((s) => samePhone(s.phone!, phone) || phoneVariants(phone).some((v) => v === s.phone || `55${s.phone}` === v)) ?? null : null;
   return { userId: user?.id ?? null, isAdmin, canAct: !!user || (channel === "WHATSAPP" && !!phone), sellerId: seller?.id ?? null };
 }
 

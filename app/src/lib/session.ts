@@ -1,15 +1,16 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { db } from "./db";
 import { phoneVariants, samePhone } from "./phone";
 
 const COOKIE = "rl_session";
 const key = () => new TextEncoder().encode(process.env.SESSION_SECRET || "dev-secret-change-me-dev-secret-change-me");
 
-export type SessionUser = { id: string; role: string; name: string | null; email: string | null; phone: string | null };
+export type SessionUser = { id: string; role: string; name: string | null; email: string | null; phone: string | null; sellerId: string | null };
 
-export async function createSession(userId: string, ttlHours = 24 * 30) {
-  const token = await new SignJWT({ uid: userId })
+export async function createSession(userId: string, ttlHours = 24 * 30, claims: Record<string, string | number> = {}) {
+  const token = await new SignJWT({ uid: userId, ...claims })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${ttlHours}h`)
@@ -34,10 +35,25 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     const { payload } = await jwtVerify(token, key());
     const user = await db.user.findUnique({ where: { id: String(payload.uid) } });
     if (!user || user.role === "DISABLED") return null;
-    return { id: user.id, role: user.role, name: user.name, email: user.email, phone: user.phone };
+    let sellerId: string | null = null;
+    if (user.role === "SELLER") {
+      // sessão de vendedor: só vale com o vendedor ativo e a versão do link (sv) igual à atual; "Trocar link" derruba as sessões abertas
+      const s = await db.seller.findUnique({ where: { userId: user.id }, select: { id: true, active: true, linkVer: true } });
+      if (!s || !s.active || payload.sv !== s.linkVer) return null;
+      sellerId = s.id;
+    }
+    return { id: user.id, role: user.role, name: user.name, email: user.email, phone: user.phone, sellerId };
   } catch {
     return null;
   }
+}
+
+/** Para páginas (server components): sem login → /entrar; sem permissão → de volta ao que a pessoa pode ver. Nunca devolve null. */
+export async function requirePage(roles: string[]) {
+  const u = await getSessionUser();
+  if (!u) redirect("/entrar");
+  if (!roles.includes(u.role)) redirect(u.role === "SELLER" ? "/admin/pipeline" : u.role === "GATE" ? "/portaria" : "/painel");
+  return u;
 }
 
 export async function requireUser(roles?: string[]) {
