@@ -30,7 +30,8 @@ export default async function VendedorPage({ params }: { params: Promise<{ token
     db.user.count({ where: { sellerId: seller.id } }), db.lead.count({ where: { sellerId: seller.id } }), getConfig("APP_URL"),
   ]);
   const sum = (st: string) => sums.find((x) => x.status === st)?._sum.amountCents ?? 0;
-  const link = `${(appUrl || "https://recantodalagoa.com.br").replace(/\/$/, "")}/v/${seller.code}`;
+  const base = (appUrl || "https://recantodalagoa.com.br").replace(/\/$/, "");
+  const link = `${base}/v/${seller.code}`, sale = `${base}/v/${seller.code}/cadastro`;
   return shell(
     <>
       <h1 className="text-2xl font-extrabold">Olá, {seller.name.split(" ")[0]}!</h1>
@@ -42,6 +43,9 @@ export default async function VendedorPage({ params }: { params: Promise<{ token
       <div className="a-card mt-4 p-5"><div className="a-title">Seu link de indicação</div>
         <p className="a-muted mt-1 text-[12.5px]">Quem entrar no site por este link fica vinculado a você (por 60 dias, e para sempre depois de comprar). Você ganha <b>{ruleLabel(seller.titleMode, seller.titleValue)}</b> sobre o título (na entrada), nas renovações, e <b>{ruleLabel(seller.dailyMode, seller.dailyValue)}</b> sobre as diárias.</p>
         <CopyLink url={link} /></div>
+      <div className="a-card mt-4 p-5"><div className="a-title">Seu link de venda</div>
+        <p className="a-muted mt-1 text-[12.5px]">Mande este para o cliente se <b>cadastrar sozinho</b>: ele entra com o WhatsApp (ou Google), escolhe o plano do título e paga. Já fica vinculado a você.</p>
+        <CopyLink url={sale} /></div>
       <h2 className="a-h mb-3 mt-8">Suas comissões</h2>
       <div className="a-card overflow-x-auto">{commissions.length === 0 ? <p className="a-muted p-5 text-[13px]">Nada ainda. Divulgue seu link!</p> : (
         <table className="w-full text-[13px]"><tbody>{commissions.map((c) => (

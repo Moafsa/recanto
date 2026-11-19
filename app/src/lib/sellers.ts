@@ -1,4 +1,5 @@
 // Módulo de vendedores/afiliados: vínculo cliente↔vendedor, comissão e repasse diário por PIX (API do Asaas).
+import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createHmac, timingSafeEqual } from "crypto";
 import { db } from "./db";
@@ -24,6 +25,14 @@ export const ruleLabel = (mode: string, value: number) => (mode === "FIXED" ? br
 export function newSellerCode(name: string) {
   const base = name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 10) || "vend";
   return `${base}${Math.random().toString(36).slice(2, 5)}`;
+}
+
+/** Resposta dos links /v/CODIGO[/cadastro]: grava o cookie do vendedor (se o código for de um vendedor ativo) e redireciona. */
+export async function affiliateRedirect(req: Request, code: string, dest: string) {
+  const res = NextResponse.redirect(`${(await getConfig("APP_URL")) || new URL(req.url).origin}${dest}`);
+  const ok = /^[a-z0-9]{3,24}$/i.test(code) && (await db.seller.findFirst({ where: { code, active: true }, select: { id: true } }));
+  if (ok) res.cookies.set(SELLER_COOKIE, code, { maxAge: SELLER_COOKIE_DAYS * 86400, path: "/", sameSite: "lax", httpOnly: true, secure: true });
+  return res;
 }
 
 /** Vendedor ativo indicado pelo cookie do link de afiliado (só funciona dentro de uma requisição). */

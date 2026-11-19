@@ -5,7 +5,7 @@ import { Copy, Pencil, Plus, Send } from "lucide-react";
 import { brl } from "@/lib/park";
 import { Chip } from "../ui";
 
-export type SellerRow = { id: string; name: string; code: string; link: string; access: string; phone: string; email: string; pixKey: string; pixKeyType: string; active: boolean; titleMode: string; titleValue: number; dailyMode: string; dailyValue: number; notes: string; clients: number; pending: number; paying: number; paid: number };
+export type SellerRow = { id: string; name: string; code: string; link: string; sale: string; access: string; phone: string; email: string; pixKey: string; pixKeyType: string; active: boolean; titleMode: string; titleValue: number; dailyMode: string; dailyValue: number; notes: string; clients: number; pending: number; paying: number; paid: number };
 export type PayoutRow = { id: string; seller: string; amount: number; status: string; at: string; error: string };
 
 const label = (mode: string, v: number) => (mode === "FIXED" ? brl(v) : `${(v / 100).toLocaleString("pt-BR")}%`);
@@ -91,9 +91,13 @@ export function Sellers({ sellers, payouts, enabled, hour }: { sellers: SellerRo
               <button className="a-btn a-btn-sm" onClick={() => edit(s)}><Pencil size={13} /> Editar</button></div>
             <div className="mt-3 grid grid-cols-2 gap-3 text-[13px]"><div><div className="a-faint text-xs">Título (sobre o total, na entrada)</div><b>{label(s.titleMode, s.titleValue)}</b></div><div><div className="a-faint text-xs">Diária</div><b>{label(s.dailyMode, s.dailyValue)}</b></div></div>
             <div className="mt-3 grid grid-cols-3 gap-3 text-[13px]"><div><div className="a-faint text-xs">A pagar</div><b className="num">{brl(s.pending)}</b></div><div><div className="a-faint text-xs">Em repasse</div><b className="num">{brl(s.paying)}</b></div><div><div className="a-faint text-xs">Já pago</div><b className="num">{brl(s.paid)}</b></div></div>
-            <div className="mt-4 flex flex-wrap items-center gap-2"><input readOnly value={s.link} className="a-input min-w-0 flex-1 text-xs" onFocus={(e) => e.currentTarget.select()} aria-label="Link de afiliado" />
-              <button className="a-btn a-btn-sm" onClick={() => { navigator.clipboard?.writeText(s.link); flash(true, "Link copiado."); }}><Copy size={13} /> Copiar</button>
-              <button className="a-btn a-btn-sm" title="Link com o painel pessoal do vendedor (sem senha)" onClick={() => { navigator.clipboard?.writeText(s.access); flash(true, `Link de acesso de ${s.name} copiado. Quem tem o link vê o saldo e as comissões dele.`); }}><Copy size={13} /> Link logado</button>
+            <div className="mt-4 grid gap-2">
+              <div className="flex items-center gap-2"><span className="a-faint w-20 shrink-0 text-xs">Venda</span><input readOnly value={s.sale} className="a-input min-w-0 flex-1 text-xs" onFocus={(e) => e.currentTarget.select()} aria-label="Link de venda (cliente se cadastra sozinho)" />
+                <button className="a-btn a-btn-sm" onClick={() => { navigator.clipboard?.writeText(s.sale); flash(true, "Link de venda copiado: o cliente se cadastra e contrata sozinho."); }}><Copy size={13} /> Copiar</button></div>
+              <div className="flex items-center gap-2"><span className="a-faint w-20 shrink-0 text-xs">Site</span><input readOnly value={s.link} className="a-input min-w-0 flex-1 text-xs" onFocus={(e) => e.currentTarget.select()} aria-label="Link do site com indicação" />
+                <button className="a-btn a-btn-sm" onClick={() => { navigator.clipboard?.writeText(s.link); flash(true, "Link do site copiado."); }}><Copy size={13} /> Copiar</button></div></div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button className="a-btn a-btn-sm" title="Link com o painel pessoal do vendedor (sem senha)" onClick={() => { navigator.clipboard?.writeText(s.access); flash(true, `Link de acesso de ${s.name} copiado. Quem tem o link vê o saldo e as comissões dele.`); }}><Copy size={13} /> Painel do vendedor</button>
               <button className="a-btn a-btn-sm" title="Invalida o link de acesso atual e gera outro" onClick={() => renew(s)}>Trocar</button>
               <button className="a-btn a-btn-sm" disabled={busy || s.pending < 1 || !s.pixKey} onClick={() => pay(s.id, s.name, s.pending)}><Send size={13} /> Pagar {s.pending > 0 ? brl(s.pending) : ""}</button></div>
           </div>))}
