@@ -6,7 +6,7 @@ import { CheckCircle2, Check, Trash2 } from "lucide-react";
 import { Chip, Empty, cx } from "../ui";
 import { dueLabel } from "@/lib/time";
 
-export type TaskRow = { id: string; text: string; dueAt: string | null; doneAt: string | null; leadId: string | null; leadName: string | null };
+export type TaskRow = { id: string; text: string; dueAt: string | null; doneAt: string | null; leadId: string | null; leadName: string | null; pool?: boolean };
 
 function brtDay(d: Date) { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(d); }
 
@@ -21,6 +21,7 @@ export default function Tasks({ open, done }: { open: TaskRow[]; done: TaskRow[]
     if (!r.ok) return setErr(d.error || "Erro"); setText(""); setDue(""); router.refresh();
   }
   const toggle = async (id: string, doneNow: boolean) => { await fetch("/api/admin/task", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, done: doneNow }) }); router.refresh(); };
+  const claim = async (leadId: string) => { const r = await fetch(`/api/admin/lead/${leadId}/claim`, { method: "POST" }); if (!r.ok) { const j = await r.json().catch(() => ({})); setErr(j.error || "Não foi possível pegar este cliente."); } else setErr(""); router.refresh(); };
   const del = async (id: string) => { await fetch(`/api/admin/task?id=${id}`, { method: "DELETE" }); router.refresh(); };
 
   const now = new Date(), today = brtDay(now);
@@ -43,6 +44,7 @@ export default function Tasks({ open, done }: { open: TaskRow[]; done: TaskRow[]
           <div className={cx("truncate text-[14px] font-semibold", finished && "line-through")}>{t.text}</div>
           {t.leadId && <Link href={`/admin/pipeline?lead=${t.leadId}`} className="a-muted text-xs hover:underline">{t.leadName}</Link>}
         </div>
+        {t.pool && !finished && <><Chip tone="ok" title="Ninguém pegou ainda: concluir, pegar ou responder o cliente faz dele seu">Disponível</Chip><button onClick={() => t.leadId && claim(t.leadId)} className="a-btn a-btn-sm">Pegar</button></>}
         {dl && <Chip tone={dl.late ? "bad" : dl.today ? "warn" : undefined}>{dl.text}</Chip>}
         {!finished && <button onClick={() => del(t.id)} className="a-icon-btn h-8 w-8" aria-label="Excluir"><Trash2 size={15} /></button>}
       </li>
@@ -52,6 +54,7 @@ export default function Tasks({ open, done }: { open: TaskRow[]; done: TaskRow[]
   return (
     <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
       <div className="grid content-start gap-5">
+        {err && <p className="text-[13px]" style={{ color: "var(--bad)" }} role="alert">{err}</p>}
         {groups.length === 0 && <div className="a-card"><Empty icon={<CheckCircle2 size={20} />} title="Nenhuma tarefa pendente" hint="Quando você agendar um retorno em um lead, ele aparece aqui." /></div>}
         {groups.map((g) => (
           <section key={g.title}>

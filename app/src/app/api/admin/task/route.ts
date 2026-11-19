@@ -44,6 +44,9 @@ export async function DELETE(req: Request) {
   if (!me) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "invalid" }, { status: 400 });
-  await db.task.deleteMany({ where: { id, ...taskWhere(me) } });
+  const t = await db.task.findFirst({ where: { id, ...taskWriteWhere(me) } });
+  if (!t) return NextResponse.json({ ok: true });
+  if (t.leadId) { const cl = await claimLead(me, t.leadId); if (!cl.ok) return NextResponse.json({ error: cl.error }, { status: cl.status }); }
+  await db.task.deleteMany({ where: { id } });
   return NextResponse.json({ ok: true });
 }
