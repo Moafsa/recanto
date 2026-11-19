@@ -6,6 +6,7 @@ import { DAILY, brl } from "@/lib/park";
 import { logActivity } from "@/lib/crm";
 import { phoneVariants } from "@/lib/phone";
 import { parseBrt, brtDate } from "@/lib/time";
+import { accrueDailyCommission } from "@/lib/sellers";
 
 // Entrada de visitante (diária). Com nome ou telefone vira lead no CRM, com tarefa para oferecer o título de sócio.
 const schema = z.object({
@@ -34,6 +35,7 @@ export async function POST(req: Request) {
     if (!isMember && !(await db.task.findFirst({ where: { leadId: lead.id, doneAt: null, text: { startsWith: "Oferecer título" } } })))
       await db.task.create({ data: { leadId: lead.id, text: "Oferecer título de sócio (visitou o parque)", dueAt: parseBrt(`${brtDate(new Date(Date.now() + 86400000))}T10:00`) } });
   }
-  await db.entry.create({ data: { kind: "VISITOR", personName: d.name || "Visitante", result: "OK", reason: `${d.payment} ${brl(total)}${d.note ? ` · ${d.note}` : ""}`, method: "MANUAL", staffId: me.id, leadId, adults: d.adults, children: d.children } });
+  const entry = await db.entry.create({ data: { kind: "VISITOR", personName: d.name || "Visitante", result: "OK", reason: `${d.payment} ${brl(total)}${d.note ? ` · ${d.note}` : ""}`, method: "MANUAL", staffId: me.id, leadId, adults: d.adults, children: d.children, valueCents: total } });
+  await accrueDailyCommission(entry.id, { leadId, phone, name: d.name || null, totalCents: total }).catch((e) => console.error("[comissao]", e));
   return NextResponse.json({ ok: true, total, lead: !!leadId, member: isMember });
 }

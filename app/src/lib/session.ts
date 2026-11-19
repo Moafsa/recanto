@@ -75,6 +75,7 @@ export async function upsertUser(input: { email?: string | null; phone?: string 
       },
     });
   }
+  await import("./sellers").then((m) => m.attachSellerFromCookie({ userId: user!.id })).catch(() => {});
   return user;
 }
 

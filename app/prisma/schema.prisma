@@ -30,6 +30,8 @@ model User {
   titles    Title[]
   chats     ChatSession[]
   ownedLeads Lead[]    @relation("LeadOwner")
+  sellerId   String?   // vendedor que trouxe este cliente (comissiona títulos, renovações e diárias)
+  seller     Seller?   @relation("SellerClients", fields: [sellerId], references: [id])
 }
 
 model OtpCode {
@@ -62,6 +64,8 @@ model Lead {
   temperature String? // "HOT" | "WARM" | "COLD" (classificação da Pérola)
   ownerId    String?
   owner      User?    @relation("LeadOwner", fields: [ownerId], references: [id])
+  sellerId   String?
+  seller     Seller?  @relation("SellerLeads", fields: [sellerId], references: [id])
 
   chats      ChatSession[]
   activities LeadActivity[]
@@ -278,6 +282,7 @@ model Entry {
   leadId      String?
   adults      Int?
   children    Int?
+  valueCents  Int?     // diária: total cobrado (base da comissão do vendedor)
 
   @@index([at])
   @@index([titleId, at])
@@ -321,4 +326,64 @@ model MessageMedia {
   name      String?
   data      Bytes
   createdAt DateTime    @default(now())
+}
+
+// Vendedor/afiliado. titleMode/dailyMode: "PERCENT" (valor em centésimos de %: 1000 = 10,00%) | "FIXED" (valor em centavos).
+// pixKeyType (Asaas): CPF | CNPJ | EMAIL | PHONE | EVP
+model Seller {
+  id         String   @id @default(cuid())
+  name       String
+  code       String   @unique // código do link de afiliado: /v/CODIGO
+  phone      String?
+  email      String?
+  pixKey     String?
+  pixKeyType String?
+  active     Boolean  @default(true)
+  titleMode  String   @default("PERCENT")
+  titleValue Int      @default(0)
+  dailyMode  String   @default("PERCENT")
+  dailyValue Int      @default(0)
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  clients     User[]       @relation("SellerClients")
+  leads       Lead[]       @relation("SellerLeads")
+  commissions Commission[]
+  payouts     Payout[]
+}
+
+// kind: "TITLE" (entrada paga: comissão sobre o valor total do título) | "RENEWAL" | "DAILY"
+// status: "PENDING" (a pagar) | "PAYING" (incluída em um repasse em andamento) | "PAID" | "CANCELLED" | "REVERSED" (estornada depois de paga: acertar à mão)
+model Commission {
+  id          String   @id @default(cuid())
+  sellerId    String
+  seller      Seller   @relation(fields: [sellerId], references: [id])
+  kind        String
+  paymentId   String?  @unique
+  entryId     String?  @unique
+  clientName  String?
+  baseCents   Int
+  amountCents Int
+  rate        String   // taxa aplicada no momento (ex.: "10%" ou "R$ 50,00")
+  status      String   @default("PENDING")
+  payoutId    String?
+  payout      Payout?  @relation(fields: [payoutId], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@index([sellerId, status])
+}
+
+// status: "PROCESSING" | "SENT" (enviado ao Asaas) | "FAILED" (comissões voltaram a pendente) | "UNKNOWN" (sem resposta: conferir no Asaas antes de reenviar)
+model Payout {
+  id          String   @id @default(cuid())
+  sellerId    String
+  seller      Seller   @relation(fields: [sellerId], references: [id])
+  amountCents Int
+  status      String   @default("PROCESSING")
+  asaasId     String?
+  pixKey      String?
+  error       String?
+  createdAt   DateTime @default(now())
+
+  commissions Commission[]
 }

@@ -6,6 +6,7 @@ import { sendDailyReport } from "./report";
 import { resumePending } from "./wa-queue";
 import { runRenewalJob } from "./renewal";
 import { runFollowUps } from "./followup";
+import { dailyPayoutJob } from "./sellers";
 
 const KEY = "report:state"; // { date, tries, at }
 let started = false;
@@ -25,6 +26,7 @@ async function tick() {
   await db.chatSession.updateMany({ where: { lastMediaData: { not: null }, lastMediaAt: { lt: new Date(Date.now() - 2 * 3600_000) } }, data: { lastMediaData: null, lastMediaId: null } }).catch(() => {});
   await runFollowUps().then((r) => { if (r.sent || r.tasks) console.log("[followup]", JSON.stringify(r)); }).catch((e) => console.error("[followup]", e));
   await dailyRenewal().catch((e) => console.error("[renovacao]", e));
+  await dailyPayoutJob().catch((e) => console.error("[repasse-vendedores]", e));
   if ((await getConfig("REPORT_ENABLED")) === "false") return;
   const hour = Number(await getConfig("REPORT_HOUR")) || 19;
   const now = new Date();

@@ -93,4 +93,6 @@ export async function syncTitleStatus(titleId: string) {
       if (ors.length) await db.lead.updateMany({ where: { OR: ors, status: { notIn: ["WON", "LOST"] } }, data: { status: "WON" } });
     }
   }
+  // comissão do vendedor (entrada/renovação paga) e estorno; import dinâmico evita ciclo com asaas.ts
+  await import("./sellers").then((m) => m.accrueTitleCommissions(titleId)).catch((e) => console.error("[comissao]", e));
 }

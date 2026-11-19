@@ -1,0 +1,57 @@
+import { Handshake } from "lucide-react";
+import { db } from "@/lib/db";
+import { requireUser } from "@/lib/session";
+import { getConfig } from "@/lib/config";
+import { brl } from "@/lib/park";
+import { fmtBrt } from "@/lib/time";
+import { payoutEnabled, payoutHour } from "@/lib/sellers";
+import { Chip, Empty, PageHeader } from "../ui";
+import { Sellers, type SellerRow, type PayoutRow } from "./sellers-ui";
+
+export const dynamic = "force-dynamic";
+const KIND: Record<string, string> = { TITLE: "Título", RENEWAL: "Renovação", DAILY: "Diária" };
+const ST: Record<string, [string, "ok" | "warn" | "bad" | undefined]> = {
+  PENDING: ["A pagar", "warn"], PAYING: ["Em repasse", "warn"], PAID: ["Pago", "ok"], CANCELLED: ["Cancelada", undefined], REVERSED: ["Estornada após pago", "bad"],
+};
+
+export default async function Vendedores() {
+  await requireUser(["ADMIN"]);
+  const [sellers, sums, clientCounts, leadCounts, commissions, payouts, enabled, hour, appUrl] = await Promise.all([
+    db.seller.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }] }),
+    db.commission.groupBy({ by: ["sellerId", "status"], _sum: { amountCents: true } }),
+    db.user.groupBy({ by: ["sellerId"], where: { sellerId: { not: null } }, _count: true }),
+    db.lead.groupBy({ by: ["sellerId"], where: { sellerId: { not: null } }, _count: true }),
+    db.commission.findMany({ orderBy: { createdAt: "desc" }, take: 80, include: { seller: { select: { name: true } } } }),
+    db.payout.findMany({ orderBy: { createdAt: "desc" }, take: 30, include: { seller: { select: { name: true } } } }),
+    payoutEnabled(), payoutHour(), getConfig("APP_URL"),
+  ]);
+  const base = (appUrl || "https://recantodalagoa.com.br").replace(/\/$/, "");
+  const sum = (id: string, st: string) => sums.find((x) => x.sellerId === id && x.status === st)?._sum.amountCents ?? 0;
+  const rows: SellerRow[] = sellers.map((s) => ({
+    id: s.id, name: s.name, code: s.code, link: `${base}/v/${s.code}`, phone: s.phone ?? "", email: s.email ?? "", pixKey: s.pixKey ?? "", pixKeyType: s.pixKeyType ?? "",
+    active: s.active, titleMode: s.titleMode, titleValue: s.titleValue, dailyMode: s.dailyMode, dailyValue: s.dailyValue, notes: s.notes ?? "",
+    clients: (clientCounts.find((c) => c.sellerId === s.id)?._count ?? 0) + (leadCounts.find((c) => c.sellerId === s.id)?._count ?? 0),
+    pending: sum(s.id, "PENDING"), paying: sum(s.id, "PAYING"), paid: sum(s.id, "PAID"),
+  }));
+  const pend = rows.reduce((a, r) => a + r.pending, 0);
+  const pays: PayoutRow[] = payouts.map((p) => ({ id: p.id, seller: p.seller.name, amount: p.amountCents, status: p.status, at: fmtBrt(p.createdAt, true), error: p.error ?? "" }));
+  return (
+    <>
+      <PageHeader title="Vendedores" sub="Link de afiliado, comissão sobre títulos e diárias e repasse diário por PIX." />
+      <div className="grid gap-4 sm:grid-cols-3">
+        {[["A pagar hoje", brl(pend), "soma de todos os vendedores"], ["Vendedores ativos", String(rows.filter((r) => r.active).length), `${rows.length} cadastrado${rows.length === 1 ? "" : "s"}`], ["Repasse automático", enabled ? `Ligado · ${hour}h` : "Desligado", "PIX via API do Asaas, uma vez por dia"]].map(([l, v, n]) => (
+          <div key={l} className="a-card p-5"><div className="a-h">{l}</div><div className="num mt-2 text-[24px] font-extrabold leading-none">{v}</div><div className="a-faint mt-1.5 text-xs">{n}</div></div>))}
+      </div>
+      <Sellers sellers={rows} payouts={pays} enabled={enabled} hour={hour} />
+      <h2 className="a-h mb-3 mt-10">Comissões recentes</h2>
+      <div className="a-card overflow-hidden">
+        {commissions.length === 0 ? <Empty icon={<Handshake size={20} />} title="Nenhuma comissão ainda" hint="Aparecem quando um cliente de um vendedor paga a entrada do título, uma renovação ou uma diária." /> : (
+          <div className="overflow-x-auto"><table className="w-full text-[13px]"><thead><tr className="a-faint text-left text-xs"><th className="p-3">Data</th><th className="p-3">Vendedor</th><th className="p-3">Cliente</th><th className="p-3">Tipo</th><th className="p-3 text-right">Base</th><th className="p-3">Taxa</th><th className="p-3 text-right">Comissão</th><th className="p-3">Situação</th></tr></thead>
+            <tbody>{commissions.map((c) => (<tr key={c.id} className="border-t" style={{ borderColor: "var(--line)" }}>
+              <td className="p-3 whitespace-nowrap">{fmtBrt(c.createdAt)}</td><td className="p-3">{c.seller.name}</td><td className="p-3">{c.clientName || "—"}</td><td className="p-3">{KIND[c.kind] ?? c.kind}</td>
+              <td className="num p-3 text-right">{brl(c.baseCents)}</td><td className="p-3">{c.rate}</td><td className="num p-3 text-right font-bold">{brl(c.amountCents)}</td>
+              <td className="p-3"><Chip tone={ST[c.status]?.[1]}>{ST[c.status]?.[0] ?? c.status}</Chip></td></tr>))}</tbody></table></div>)}
+      </div>
+    </>
+  );
+}

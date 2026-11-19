@@ -1,0 +1,174 @@
+// Módulo de vendedores/afiliados: vínculo cliente↔vendedor, comissão e repasse diário por PIX (API do Asaas).
+import { cookies } from "next/headers";
+import { db } from "./db";
+import { asaas } from "./asaas";
+import { getConfig } from "./config";
+import { brl } from "./park";
+import { phoneVariants } from "./phone";
+import { brtDate, brtHour } from "./time";
+
+export const SELLER_COOKIE = "rl_seller";
+export const SELLER_COOKIE_DAYS = 60;
+export const PIX_TYPES = ["CPF", "CNPJ", "EMAIL", "PHONE", "EVP"] as const;
+
+type Rule = { mode: string; value: number };
+/** Comissão: PERCENT usa centésimos de % (1000 = 10,00%); FIXED usa centavos. */
+export function commissionOf(rule: Rule, baseCents: number) {
+  const amount = rule.mode === "FIXED" ? rule.value : Math.round((baseCents * rule.value) / 10000);
+  const rate = rule.mode === "FIXED" ? brl(rule.value) : `${(rule.value / 100).toLocaleString("pt-BR")}%`;
+  return { amountCents: Math.max(0, amount), rate };
+}
+export const ruleLabel = (mode: string, value: number) => (mode === "FIXED" ? brl(value) : `${(value / 100).toLocaleString("pt-BR")}%`);
+
+export function newSellerCode(name: string) {
+  const base = name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 10) || "vend";
+  return `${base}${Math.random().toString(36).slice(2, 5)}`;
+}
+
+/** Vendedor ativo indicado pelo cookie do link de afiliado (só funciona dentro de uma requisição). */
+export async function sellerIdFromCookie(): Promise<string | null> {
+  try {
+    const code = (await cookies()).get(SELLER_COOKIE)?.value;
+    if (!code) return null;
+    const s = await db.seller.findFirst({ where: { code, active: true }, select: { id: true } });
+    return s?.id ?? null;
+  } catch { return null; }
+}
+
+/** Primeiro contato vale: só preenche se o cliente ainda não tem vendedor. */
+export async function attachSellerFromCookie(target: { userId?: string; leadId?: string }) {
+  const sellerId = await sellerIdFromCookie();
+  if (!sellerId) return;
+  if (target.userId) await db.user.updateMany({ where: { id: target.userId, sellerId: null }, data: { sellerId } });
+  if (target.leadId) await db.lead.updateMany({ where: { id: target.leadId, sellerId: null }, data: { sellerId } });
+}
+
+/** Vendedor do cliente: o do usuário; senão o do lead com o mesmo telefone/e-mail. */
+export async function sellerOfUser(userId: string): Promise<string | null> {
+  const u = await db.user.findUnique({ where: { id: userId }, select: { sellerId: true, phone: true, email: true } });
+  if (!u) return null;
+  if (u.sellerId) return u.sellerId;
+  const ors = [u.phone ? { phone: { in: phoneVariants(u.phone) } } : null, u.email ? { email: u.email } : null].filter(Boolean) as object[];
+  if (!ors.length) return null;
+  const l = await db.lead.findFirst({ where: { sellerId: { not: null }, OR: ors }, select: { sellerId: true }, orderBy: { createdAt: "asc" } });
+  return l?.sellerId ?? null;
+}
+
+/** Comissão de títulos: entrada paga (sobre o valor TOTAL do título) e renovação paga. Idempotente (1 por pagamento). */
+export async function accrueTitleCommissions(titleId: string) {
+  const t = await db.title.findUnique({ where: { id: titleId }, include: { payments: true, holder: { select: { id: true, name: true } } } });
+  if (!t) return;
+  const sellerId = await sellerOfUser(t.holderId);
+  for (const p of t.payments) {
+    if (p.kind !== "ENTRY" && p.kind !== "RENEWAL") continue;
+    const existing = await db.commission.findUnique({ where: { paymentId: p.id } });
+    if (p.status === "RECEIVED" && !existing && sellerId) {
+      const seller = await db.seller.findUnique({ where: { id: sellerId } });
+      if (!seller) continue;
+      const base = p.kind === "ENTRY" ? t.totalCents : p.valueCents;
+      const c = commissionOf({ mode: seller.titleMode, value: seller.titleValue }, base);
+      if (c.amountCents > 0)
+        await db.commission.create({ data: { sellerId, kind: p.kind === "ENTRY" ? "TITLE" : "RENEWAL", paymentId: p.id, clientName: t.holder.name, baseCents: base, amountCents: c.amountCents, rate: c.rate } }).catch(() => {});
+    } else if (existing && (p.status === "REFUNDED" || p.status === "CANCELLED")) {
+      if (existing.status === "PENDING") await db.commission.update({ where: { id: existing.id }, data: { status: "CANCELLED" } });
+      else if (existing.status === "PAID") await db.commission.update({ where: { id: existing.id }, data: { status: "REVERSED" } });
+    }
+  }
+}
+
+/** Comissão de diária: vale na entrada registrada na portaria, se o visitante é cliente de algum vendedor. */
+export async function accrueDailyCommission(entryId: string, opts: { leadId: string | null; phone: string | null; name: string | null; totalCents: number }) {
+  let sellerId: string | null = null;
+  if (opts.leadId) sellerId = (await db.lead.findUnique({ where: { id: opts.leadId }, select: { sellerId: true } }))?.sellerId ?? null;
+  if (!sellerId && opts.phone) sellerId = (await db.user.findFirst({ where: { phone: { in: phoneVariants(opts.phone) }, sellerId: { not: null } }, select: { sellerId: true } }))?.sellerId ?? null;
+  if (!sellerId || opts.totalCents <= 0) return;
+  const seller = await db.seller.findUnique({ where: { id: sellerId } });
+  if (!seller) return;
+  const c = commissionOf({ mode: seller.dailyMode, value: seller.dailyValue }, opts.totalCents);
+  if (c.amountCents > 0)
+    await db.commission.create({ data: { sellerId, kind: "DAILY", entryId, clientName: opts.name, baseCents: opts.totalCents, amountCents: c.amountCents, rate: c.rate } }).catch(() => {});
+}
+
+/* ───────── repasse por PIX (Asaas /transfers) ───────── */
+
+const SET = (k: string) => db.setting.findUnique({ where: { key: k } }).then((r) => r?.value ?? "");
+export const payoutEnabled = async () => (await SET("seller:payout:enabled")) === "true";
+export const payoutHour = async () => Number(await SET("seller:payout:hour")) || 20;
+export async function setPayoutSettings(enabled: boolean, hour: number) {
+  for (const [key, value] of [["seller:payout:enabled", String(enabled)], ["seller:payout:hour", String(hour)]])
+    await db.setting.upsert({ where: { key }, update: { value }, create: { key, value } });
+}
+
+/** Envia um PIX com tudo o que está pendente do vendedor. Em dúvida (sem resposta do Asaas) NÃO devolve as comissões: evita pagar duas vezes. */
+export async function payoutSeller(sellerId: string): Promise<{ ok: boolean; message: string; amountCents?: number }> {
+  const seller = await db.seller.findUnique({ where: { id: sellerId } });
+  if (!seller) return { ok: false, message: "Vendedor não encontrado" };
+  if (!seller.pixKey || !seller.pixKeyType) return { ok: false, message: `${seller.name}: sem chave PIX cadastrada` };
+  if (!(await getConfig("ASAAS_API_KEY"))) return { ok: false, message: "Chave do Asaas não configurada (Admin → Integrações)" };
+  const pending = await db.commission.findMany({ where: { sellerId, status: "PENDING" } });
+  const total = pending.reduce((a, c) => a + c.amountCents, 0);
+  if (total < 1) return { ok: true, message: `${seller.name}: nada a pagar`, amountCents: 0 };
+
+  // reserva as comissões ANTES de chamar o Asaas (se o processo cair no meio, elas não são pagas de novo)
+  const payout = await db.payout.create({ data: { sellerId, amountCents: total, pixKey: seller.pixKey } });
+  const claim = await db.commission.updateMany({ where: { id: { in: pending.map((c) => c.id) }, status: "PENDING" }, data: { status: "PAYING", payoutId: payout.id } });
+  if (claim.count !== pending.length) {
+    // outra execução pegou parte delas: desfaz e deixa para a próxima rodada
+    await db.commission.updateMany({ where: { payoutId: payout.id }, data: { status: "PENDING", payoutId: null } });
+    await db.payout.update({ where: { id: payout.id }, data: { status: "FAILED", error: "Concorrência: tentará de novo" } });
+    return { ok: false, message: `${seller.name}: repasse já em andamento` };
+  }
+  try {
+    const r = await asaas<{ id?: string; status?: string }>("/transfers", {
+      method: "POST",
+      body: JSON.stringify({ value: total / 100, pixAddressKey: seller.pixKey, pixAddressKeyType: seller.pixKeyType, operationType: "PIX", description: `Comissão Recanto da Lagoa ${brtDate()}`, externalReference: payout.id }),
+    });
+    await db.payout.update({ where: { id: payout.id }, data: { status: "SENT", asaasId: r.id ?? null } });
+    await db.commission.updateMany({ where: { payoutId: payout.id }, data: { status: "PAID" } });
+    return { ok: true, message: `${seller.name}: PIX de ${brl(total)} enviado${r.status ? ` (${r.status})` : ""}`, amountCents: total };
+  } catch (e) {
+    const msg = String((e as Error).message || e).slice(0, 500);
+    const definite = /^Asaas 4\d\d/.test(msg); // recusa clara do Asaas (chave inválida, saldo, etc.): nada foi enviado
+    if (definite) {
+      await db.commission.updateMany({ where: { payoutId: payout.id }, data: { status: "PENDING", payoutId: null } });
+      await db.payout.update({ where: { id: payout.id }, data: { status: "FAILED", error: msg } });
+      return { ok: false, message: `${seller.name}: o Asaas recusou o PIX (${msg})` };
+    }
+    await db.payout.update({ where: { id: payout.id }, data: { status: "UNKNOWN", error: msg } });
+    return { ok: false, message: `${seller.name}: sem resposta do Asaas. Confira lá antes de reenviar (repasse ${payout.id.slice(-6)})` };
+  }
+}
+
+export async function payoutAll() {
+  const ids = await db.commission.groupBy({ by: ["sellerId"], where: { status: "PENDING" } });
+  const out: string[] = [];
+  for (const { sellerId } of ids) out.push((await payoutSeller(sellerId)).message);
+  return out;
+}
+
+/** Resolve um repasse "sem resposta" depois de conferir no Asaas: pago (comissões ficam PAID) ou não enviado (voltam a pendente). */
+export async function resolvePayout(payoutId: string, sent: boolean) {
+  const p = await db.payout.findUnique({ where: { id: payoutId } });
+  if (!p || p.status !== "UNKNOWN") return false;
+  if (sent) { await db.commission.updateMany({ where: { payoutId }, data: { status: "PAID" } }); await db.payout.update({ where: { id: payoutId }, data: { status: "SENT" } }); }
+  else { await db.commission.updateMany({ where: { payoutId }, data: { status: "PENDING", payoutId: null } }); await db.payout.update({ where: { id: payoutId }, data: { status: "FAILED", error: "Marcado como não enviado" } }); }
+  return true;
+}
+
+/** Webhook de transferência do Asaas: falhou/cancelou depois de aceita → comissões voltam a pendente. */
+export async function applyTransferWebhook(event: string, transfer: { id?: string; externalReference?: string }) {
+  if (!/TRANSFER_(FAILED|CANCELLED)/.test(event)) return;
+  const p = await db.payout.findFirst({ where: { OR: [transfer.id ? { asaasId: transfer.id } : { id: "§" }, transfer.externalReference ? { id: transfer.externalReference } : { id: "§" }] } });
+  if (!p || p.status === "FAILED") return;
+  await db.commission.updateMany({ where: { payoutId: p.id }, data: { status: "PENDING", payoutId: null } });
+  await db.payout.update({ where: { id: p.id }, data: { status: "FAILED", error: `Asaas: ${event}` } });
+}
+
+/** Chamado pelo agendador a cada minuto: uma vez por dia, depois do horário configurado e só se o repasse automático estiver ligado. */
+export async function dailyPayoutJob() {
+  if (!(await payoutEnabled()) || brtHour(new Date()) < (await payoutHour())) return;
+  const today = brtDate(new Date());
+  if ((await SET("seller:payout:last")) === today) return;
+  await db.setting.upsert({ where: { key: "seller:payout:last" }, update: { value: today }, create: { key: "seller:payout:last", value: today } });
+  console.log("[repasse-vendedores]", today, JSON.stringify(await payoutAll()));
+}
