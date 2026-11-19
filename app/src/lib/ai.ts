@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getConfig } from "./config";
 import { db, promoSlots } from "./db";
 import { PARK, TITLE_PLAN, DAILY, HOURS, brl } from "./park";
-import { groupTools, clientTools, assistantToolNames, runAssistantTool } from "./seller-assistant";
+import { groupTools, clientTools, selfTools, delegateTools, assistantToolNames, runAssistantTool } from "./seller-assistant";
 import { activeNotices, pendingNotices, createNotice, endNotice, audit } from "./notices";
 import { addDependent, cardLink, contractTitle, invoiceFor, myInvoices, myOverview, myEntries, photoFromChat, removeDependent, renewTitleAction, updateDependent, updateProfile, type R } from "./actions";
 import { familyOf } from "./portaria";
@@ -149,7 +149,9 @@ const SELLER_PROMPT = `MODO VENDEDOR (a IDENTIFICAÇÃO confirma que é um vende
 - Ele só enxerga e altera o que é DELE (os clientes vinculados a ele e os grupos que ele criou). Se a ferramenta disser que não achou, não insista nem tente outro caminho.
 - Nunca revele dados de outros vendedores, de sócios que não são clientes dele, faturamento ou números internos do parque. Valores de preço do grupo só o administrador altera (grupo_precos): se o vendedor pedir desconto, diga que precisa do administrador.
 - Para contratar título ou gerar fatura, colete TODOS os dados, repita plano, valor e forma de pagamento e só chame a ferramenta com confirmado=true depois de um "sim" claro dele. Nunca invente CPF, telefone ou valores.
-- Link de pagamento e link da lista: escreva sempre o link COMPLETO como a ferramenta devolveu (nunca "[link]").`;
+- Link de pagamento e link da lista: escreva sempre o link COMPLETO como a ferramenta devolveu (nunca "[link]").
+- Se ele pedir o link de acesso/login/painel (ou os links de venda), use meus_links e mande os links completos. Avise que o link logado é pessoal e que não deve ser compartilhado.`;
+const ADMIN_DELEGATE = `DELEGAR PARA VENDEDORES (só o dono): ele pode pedir para passar um cliente a um vendedor (delegar_cliente, pelo telefone) ou delegar tarefas (tarefas_abertas para listar com id, delegar_tarefas para reatribuir e/ou criar novas). Se não souber quem é o vendedor, use vendedores_listar. Repita o que vai fazer e só chame a ferramenta com confirmado=true depois do "sim". Trocar o vendedor de um cliente muda quem recebe a comissão das compras FUTURAS: avise isso. Depois, conte o resultado e os avisos da ferramenta.`;
 const GROUP_RULES = `GRUPOS DE VISITAÇÃO (excursão, empresa, igreja, escola...)
 - Fluxo: 1) grupo_criar (nome e, se souber, a data da visita); 2) a pessoa manda a lista em TEXTO, ÁUDIO (já transcrito) ou FOTO/PDF: leia você mesma e chame grupo_adicionar_pessoas com todos os nomes (telefone se houver; marque criança quando a lista disser). Se a lista vier em partes, vá somando. Se algum nome estiver ilegível, pergunte só sobre ele; 3) confira com a pessoa: quantos adultos/crianças e o total (grupo_ver); 4) grupo_gerar_fatura exige nome e CPF/CNPJ do responsável, a forma de pagamento (PIX, boleto ou cartão) e um "sim" ao total; 5) envie o link ÚNICO da lista: cada integrante abre, toca no próprio nome e mostra o QR na portaria. O porteiro só confere se o nome está na lista; a lista pode ser compartilhada com todos.
 - O total é adultos x valor do adulto + crianças x valor da criança (tabela de diárias no PIX), menos desconto. Promoções e valores especiais valem só se o administrador aplicar (grupo_precos); não prometa preço por conta própria.
@@ -214,7 +216,7 @@ const adminTools: ToolDef[] = [
   { name: "encerrar_aviso", description: "Encerra um aviso antes do prazo. Use o id exato de listar_avisos (chame-a antes). Exige confirmação.", schema: S({ aviso_id: str(), confirmado: CONF }, ["aviso_id", "confirmado"]) },
   { name: "resumo_do_dia", description: "Resumo de contatos, leads, fechamentos e pendências do dia.", schema: S({ data: str("AAAA-MM-DD; vazio = hoje") }) },
 ];
-const toolsFor = (a: Actor) => (a.depId ? [baseTools[1], ...depTools] : a.isAdmin ? [...adminTools, ...groupTools, ...clientTools, ...(a.canAct ? memberTools : [])] : a.sellerId ? [baseTools[1], ...groupTools, ...clientTools] : [...baseTools, ...(a.canAct ? memberTools : [])]);
+const toolsFor = (a: Actor) => (a.depId ? [baseTools[1], ...depTools] : a.isAdmin ? [...adminTools, ...delegateTools, ...groupTools, ...clientTools, ...(a.canAct ? memberTools : [])] : a.sellerId ? [baseTools[1], ...selfTools, ...groupTools, ...clientTools] : [...baseTools, ...(a.canAct ? memberTools : [])]);
 
 async function identity(channel: Channel, actor: Actor, phone?: string | null) {
   if (actor.sellerId && !actor.isAdmin) {
@@ -258,7 +260,7 @@ async function buildSystem(channel: Channel, actor: Actor, phone: string | null 
     ? [ADMIN_HEAD, knowledgeBase(), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, MEDIA_RULES, await identity(channel, actor, phone), ADMIN_PROMPT]
     : [knowledge(slotsLeft), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, NO_FAKE, MEDIA_RULES, PRIVACY, await identity(channel, actor, phone)];
   if (actor.canAct && !asSeller) parts.splice(actor.isAdmin ? parts.length - 1 : 8, 0, ACTIONS);
-  if (actor.isAdmin) parts.push(GROUP_RULES);
+  if (actor.isAdmin) parts.push(GROUP_RULES, ADMIN_DELEGATE);
   if (actor.depId) {
     const d = await db.dependent.findUnique({ where: { id: actor.depId }, select: { titleId: true } });
     const me = d ? (await familyOf(d.titleId)).find((p) => p.dependentId === actor.depId) : null;

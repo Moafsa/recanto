@@ -226,3 +226,11 @@ export async function sellerAccessUrl(id: string, rotate = false) {
   const s = rotate ? await db.seller.update({ where: { id }, data: { linkVer: { increment: 1 } } }) : await db.seller.findUnique({ where: { id } });
   return s ? `${base}/vendedor/${makeSellerToken(s.id, s.linkVer)}` : null;
 }
+
+/** Conta (role SELLER) usada pelo vendedor para entrar no admin; criada na primeira necessidade (tarefa delegada ou primeiro acesso). */
+export async function ensureSellerUser(seller: { id: string; name: string; userId: string | null }) {
+  if (seller.userId) return seller.userId;
+  const u = await db.user.create({ data: { name: seller.name, role: "SELLER" } }); // sem telefone/e-mail: não se mistura com cadastro de sócio
+  await db.seller.update({ where: { id: seller.id }, data: { userId: u.id } });
+  return u.id;
+}

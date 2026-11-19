@@ -10,6 +10,9 @@ import { contractTitle, invoiceFor, myInvoices, type R } from "./actions";
 import { logActivity } from "./crm";
 import { audit } from "./notices";
 import { upsertUser } from "./session";
+import { ensureSellerUser, sellerAccessUrl } from "./sellers";
+import { getConfig } from "./config";
+import { parseBrt } from "./time";
 
 export type AssistActor = { userId: string | null; isAdmin: boolean; sellerId?: string | null };
 type Tool = { name: string; description: string; schema: Record<string, unknown> };
@@ -37,7 +40,21 @@ export const clientTools: Tool[] = [
   { name: "cliente_faturas", description: "Lista as cobranças de um cliente (pelo telefone) com os links de pagamento.", schema: S({ telefone: str(), incluir_pagas: { type: "boolean" } }, ["telefone"]) },
   { name: "cliente_gerar_fatura", description: "Gera o link de pagamento de uma cobrança do cliente que está sem fatura (semFatura=true em cliente_faturas).", schema: S({ telefone: str(), fatura_id: str(), pagamento: PAG }, ["telefone", "fatura_id", "pagamento"]) },
 ];
-export const assistantToolNames = [...groupTools, ...clientTools].map((t) => t.name);
+
+export const selfTools: Tool[] = [
+  { name: "meus_links", description: "Envia ao VENDEDOR os links dele: o link logado (entra no sistema com funil, conversas e tarefas), o link de venda (cliente se cadastra sozinho) e o de indicação do site. Use quando ele pedir o link de acesso/login/painel ou os links de venda.", schema: S({}) },
+];
+const VEND = str("nome (ou parte do nome) ou WhatsApp do vendedor");
+export const delegateTools: Tool[] = [
+  { name: "vendedores_listar", description: "Lista os vendedores ativos (nome, WhatsApp, quantos clientes). Use antes de delegar se houver dúvida de quem é.", schema: S({}) },
+  { name: "delegar_cliente", description: "Passa um cliente/lead (pelo telefone) para um vendedor: ele passa a ver o cliente no funil e nas conversas, e comissiona as compras futuras. Se o cliente já é de outro vendedor, só troque com pedido claro do administrador (confirmado=true).", schema: S({ telefone: str("WhatsApp do cliente"), vendedor: VEND, confirmado: CONF }, ["telefone", "vendedor", "confirmado"]) },
+  { name: "tarefas_abertas", description: "Lista as tarefas em aberto (com id) para escolher quais delegar.", schema: S({ busca: str("filtra pelo texto, opcional") }) },
+  { name: "delegar_tarefas", description: "Delega tarefas a um vendedor: reatribui tarefas existentes (ids de tarefas_abertas) e/ou cria tarefas novas para ele. Tarefa ligada a um cliente: use com_cliente=true para também passar o cliente ao vendedor (só se o cliente ainda não tem vendedor).", schema: S({
+    vendedor: VEND, tarefa_ids: { type: "array", items: { type: "string" } },
+    novas: { type: "array", items: S({ texto: str(), prazo: str("AAAA-MM-DD ou AAAA-MM-DDTHH:mm (Brasília), opcional"), telefone_cliente: str("lead/cliente ligado à tarefa, opcional") }, ["texto"]) },
+    com_cliente: { type: "boolean" }, confirmado: CONF }, ["vendedor", "confirmado"]) },
+];
+export const assistantToolNames = [...groupTools, ...clientTools, ...selfTools, ...delegateTools].map((t) => t.name);
 
 const ok = (message: string, data?: unknown): R => ({ ok: true, message, data });
 const fail = (message: string): R => ({ ok: false, message });
@@ -60,9 +77,98 @@ async function scopedClient(a: AssistActor, phone: string) {
   return null;
 }
 
+/** Vendedor ativo por nome (parcial, sem acento) ou telefone; ambíguo ou inexistente devolve a mensagem de erro. */
+async function findSeller(q: string): Promise<{ seller: Awaited<ReturnType<typeof db.seller.findFirst>> } | { error: string }> {
+  const sellers = await db.seller.findMany({ where: { active: true } });
+  const norm = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const digits = q.replace(/\D/g, "");
+  const hits = digits.length >= 8
+    ? sellers.filter((s) => s.phone && phoneVariants(normalizePhone(digits) || digits).some((v) => v === s.phone || `55${s.phone}` === v))
+    : sellers.filter((s) => norm(s.name).includes(norm(q)));
+  if (hits.length === 1) return { seller: hits[0] };
+  return { error: hits.length ? `Mais de um vendedor com esse nome: ${hits.map((h) => h.name).join(", ")}. Peça o nome completo.` : "Não achei esse vendedor ativo. Use vendedores_listar." };
+}
+
 export async function runAssistantTool(name: string, i: Record<string, any>, a: AssistActor, ctx: { channel: string; phone?: string | null }): Promise<R> {
   if (!a.isAdmin && !a.sellerId) return fail("Sem permissão.");
   const who = a.userId ?? null;
+
+  if (name === "meus_links") {
+    if (!a.sellerId) return fail("Só o vendedor tem esses links. Para um vendedor, use o painel (Admin → Vendedores).");
+    const s = await db.seller.findUnique({ where: { id: a.sellerId } });
+    if (!s || !s.active) return fail("Seu cadastro de vendedor está inativo. Fale com o administrador.");
+    const base = ((await getConfig("APP_URL")) || "https://recantodalagoa.com.br").replace(/\/$/, "");
+    return ok("Links do vendedor. O link logado é PESSOAL: avise para não compartilhar (quem tem o link entra como ele).", {
+      linkLogado: await sellerAccessUrl(s.id), linkDeVenda: `${base}/v/${s.code}/cadastro`, linkDeIndicacaoDoSite: `${base}/v/${s.code}`,
+    });
+  }
+  if (name === "vendedores_listar" || name === "delegar_cliente" || name === "tarefas_abertas" || name === "delegar_tarefas") {
+    if (!a.isAdmin) return fail("Só o administrador delega clientes e tarefas.");
+    if (name === "vendedores_listar") {
+      const ss = await db.seller.findMany({ where: { active: true }, orderBy: { name: "asc" } });
+      const counts = await db.lead.groupBy({ by: ["sellerId"], where: { sellerId: { not: null } }, _count: true });
+      return ok("Vendedores ativos", ss.map((s) => ({ nome: s.name, whatsapp: s.phone, clientes: counts.find((c) => c.sellerId === s.id)?._count ?? 0 })));
+    }
+    if (name === "tarefas_abertas") {
+      const q = String(i.busca || "").trim();
+      const ts = await db.task.findMany({ where: { doneAt: null, ...(q ? { text: { contains: q, mode: "insensitive" as const } } : {}) }, orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }], take: 30, include: { lead: { select: { name: true, phone: true, sellerId: true } } } });
+      const names = new Map((await db.seller.findMany({ select: { id: true, name: true } })).map((s) => [s.id, s.name]));
+      return ok(ts.length ? "Tarefas em aberto (até 30)" : "Nenhuma tarefa em aberto.", ts.map((t) => ({ id: t.id, texto: t.text, prazo: t.dueAt, cliente: t.lead ? t.lead.name || t.lead.phone : null, vendedorDoCliente: t.lead?.sellerId ? names.get(t.lead.sellerId) ?? null : null })));
+    }
+    if (i.confirmado !== true) return fail("Falta a confirmação clara do administrador. Repita o que vai delegar e peça um 'sim'.");
+    const f = await findSeller(String(i.vendedor || ""));
+    if ("error" in f) return fail(f.error);
+    const seller = f.seller!;
+    if (name === "delegar_cliente") {
+      const phone = normalizePhone(String(i.telefone || ""));
+      if (!phone) return fail("Telefone do cliente inválido.");
+      const leads = await db.lead.findMany({ where: { phone: { in: phoneVariants(phone) } } });
+      const users = await db.user.findMany({ where: { phone: { in: phoneVariants(phone) }, role: { in: ["MEMBER"] } } });
+      if (!leads.length && !users.length) return fail("Não achei cliente com esse telefone. Cadastre antes (cliente_cadastrar) ou confira o número.");
+      await db.lead.updateMany({ where: { id: { in: leads.map((l) => l.id) } }, data: { sellerId: seller.id } });
+      await db.user.updateMany({ where: { id: { in: users.map((u) => u.id) } }, data: { sellerId: seller.id } });
+      for (const l of leads) await logActivity(l.id, "SYSTEM", `Cliente delegado ao vendedor ${seller.name} (via Pérola).`, a.userId ?? undefined);
+      await audit({ actorId: a.userId, channel: ctx.channel, action: "CLIENTE_DELEGADO", detail: `${phone} → ${seller.name}` });
+      return ok(`Cliente delegado a ${seller.name}. Ele passa a ver o cliente no funil e nas conversas; as compras futuras comissionam para ele.`, { leads: leads.length, cadastros: users.length });
+    }
+    // delegar_tarefas
+    const assigneeId = await ensureSellerUser(seller);
+    const notes: string[] = [];
+    let moved = 0, created = 0;
+    const ids: string[] = Array.isArray(i.tarefa_ids) ? i.tarefa_ids.map(String).slice(0, 50) : [];
+    if (ids.length) {
+      const ts = await db.task.findMany({ where: { id: { in: ids }, doneAt: null }, include: { lead: { select: { id: true, name: true, sellerId: true } } } });
+      for (const t of ts) {
+        await db.task.update({ where: { id: t.id }, data: { assigneeId } });
+        moved++;
+        if (t.lead && t.lead.sellerId !== seller.id) {
+          if (i.com_cliente === true && !t.lead.sellerId) { await db.lead.update({ where: { id: t.lead.id }, data: { sellerId: seller.id } }); notes.push(`Cliente ${t.lead.name ?? ""} também passou para ${seller.name}.`); }
+          else notes.push(`A tarefa "${t.text.slice(0, 40)}" é de um cliente que ${t.lead.sellerId ? "é de outro vendedor" : "ainda não é do vendedor"}: ele vê a tarefa, mas não a ficha do cliente.`);
+        }
+      }
+      if (ts.length < ids.length) notes.push(`${ids.length - ts.length} id(s) não encontrado(s) ou já concluído(s).`);
+    }
+    for (const n of Array.isArray(i.novas) ? i.novas.slice(0, 30) : []) {
+      const text = String(n?.texto || "").trim().slice(0, 300);
+      if (text.length < 2) continue;
+      const dueAt = n.prazo ? (String(n.prazo).includes("T") ? parseBrt(String(n.prazo)) : parseBrt(String(n.prazo), true)) : null;
+      let leadId: string | null = null;
+      if (n.telefone_cliente) {
+        const ph = normalizePhone(String(n.telefone_cliente));
+        const lead = ph ? await db.lead.findFirst({ where: { phone: { in: phoneVariants(ph) } } }) : null;
+        if (lead) {
+          leadId = lead.id;
+          if (!lead.sellerId && i.com_cliente === true) await db.lead.update({ where: { id: lead.id }, data: { sellerId: seller.id } });
+          else if (lead.sellerId !== seller.id) notes.push(`Tarefa "${text.slice(0, 40)}": o cliente não é do vendedor (ele não verá a ficha).`);
+        } else notes.push(`Cliente ${n.telefone_cliente} não encontrado: tarefa criada sem vínculo.`);
+      }
+      await db.task.create({ data: { text, dueAt, leadId, assigneeId, createdById: a.userId } });
+      created++;
+    }
+    if (!moved && !created) return fail("Nada para delegar: informe ids de tarefas_abertas e/ou tarefas novas.");
+    await audit({ actorId: a.userId, channel: ctx.channel, action: "TAREFAS_DELEGADAS", detail: `${seller.name}: ${moved} reatribuída(s), ${created} nova(s)` });
+    return ok(`${moved} tarefa(s) reatribuída(s) e ${created} criada(s) para ${seller.name}. Ele vê em "Tarefas" ao entrar no sistema.`, { avisos: notes });
+  }
 
   if (name === "grupo_criar") {
     if (String(i.nome || "").trim().length < 2) return fail("Informe o nome do grupo.");
