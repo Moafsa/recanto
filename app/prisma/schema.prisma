@@ -388,3 +388,44 @@ model Payout {
 
   commissions Commission[]
 }
+
+// Grupo de visitação (excursão, empresa, igreja...). status: "OPEN" (montando a lista) | "INVOICED" (fatura gerada) | "PAID" | "CANCELLED"
+// Valores em centavos por pessoa; `discountCents` abate do total. `token` é o link único da lista (/grupo/TOKEN).
+model Group {
+  id            String   @id @default(cuid())
+  token         String   @unique
+  name          String
+  visitDate     String?  // AAAA-MM-DD
+  note          String?
+  sellerId      String?
+  createdById   String?
+  adultCents    Int
+  childCents    Int
+  discountCents Int      @default(0)
+  status        String   @default("OPEN")
+  billing       String?
+  asaasId       String?  @unique
+  invoiceUrl    String?
+  invoiceCents  Int?     // valor da fatura (inclui taxa do cartão, se houver)
+  paidAt        DateTime?
+  createdAt     DateTime @default(now())
+
+  members GroupMember[]
+
+  @@index([sellerId])
+}
+
+// kind: "ADULT" | "CHILD"
+model GroupMember {
+  id          String   @id @default(cuid())
+  groupId     String
+  group       Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  name        String
+  phone       String?
+  kind        String   @default("ADULT")
+  enteredAt   DateTime?
+  enteredById String?
+  createdAt   DateTime @default(now())
+
+  @@index([groupId])
+}

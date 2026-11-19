@@ -15,7 +15,7 @@ export async function GET(req: Request) {
     date,
     counts: {
       socios: ok.filter((r) => r.kind === "MEMBER").length, dependentes: ok.filter((r) => r.kind === "DEPENDENT").length,
-      visitantes: ok.filter((r) => r.kind === "VISITOR").reduce((s, r) => s + (r.adults ?? 0) + (r.children ?? 0), 0), negados: rows.filter((r) => r.result === "DENIED").length,
+      visitantes: ok.filter((r) => r.kind === "VISITOR").reduce((s, r) => s + (r.adults ?? 0) + (r.children ?? 0), 0) + ok.filter((r) => r.kind === "GROUP").length, negados: rows.filter((r) => r.result === "DENIED").length,
     },
     rows: rows.map((r) => ({ id: r.id, at: r.at, kind: r.kind, name: r.personName, relation: r.relation, title: r.title?.code ?? (r.title ? String(r.title.number).padStart(3, "0") : null), result: r.result, reason: r.reason, method: r.method, by: r.staffId ? sn.get(r.staffId) ?? null : null, adults: r.adults, children: r.children })),
   });

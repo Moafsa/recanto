@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { PIX_TYPES, newSellerCode, setPayoutSettings } from "@/lib/sellers";
 import { cpfValid } from "@/lib/rules";
+import { normalizePhone } from "@/lib/phone";
 
 // Cria/edita vendedor e ajusta o repasse automático. Só ADMIN (mexe com dinheiro).
 const rule = z.object({ mode: z.enum(["PERCENT", "FIXED"]), value: z.number().int().min(0).max(100_000_00) });
@@ -37,7 +38,7 @@ export async function POST(req: Request) {
   if (d.pixKeyType === "CPF" && !cpfValid(d.pixKey!)) return NextResponse.json({ error: "CPF da chave PIX inválido" }, { status: 400 });
   const pixKey = d.pixKey ? (d.pixKeyType === "CPF" || d.pixKeyType === "CNPJ" || d.pixKeyType === "PHONE" ? d.pixKey.replace(/\D/g, "") : d.pixKey) : null;
   const data = {
-    name: d.name, phone: d.phone?.replace(/\D/g, "") || null, email: d.email || null, pixKey, pixKeyType: d.pixKeyType || null,
+    name: d.name, phone: (d.phone ? normalizePhone(d.phone) : null) || d.phone?.replace(/\D/g, "") || null, email: d.email || null, pixKey, pixKeyType: d.pixKeyType || null,
     active: d.active, titleMode: d.title.mode, titleValue: d.title.value, dailyMode: d.daily.mode, dailyValue: d.daily.value, notes: d.notes || null,
   };
   if (d.id) {

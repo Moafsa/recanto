@@ -19,6 +19,12 @@ export async function POST(req: Request) {
   for (const e of b.data.entries) {
     if (e.deny) {
       const p = parseToken(e.token);
+      if (p?.kind === "G") {
+        const m = await db.groupMember.findUnique({ where: { id: p.id }, include: { group: { select: { name: true } } } });
+        if (m) await db.entry.create({ data: { kind: "GROUP", personName: m.name, relation: `Grupo ${m.group.name}`, result: "DENIED", reason: "Entrada negada pela portaria", method: b.data.method, staffId: me.id } });
+        results.push({ token: e.token, ok: !!m, name: m?.name });
+        continue;
+      }
       const dep = p?.kind === "D" ? await db.dependent.findUnique({ where: { id: p.id }, select: { titleId: true } }) : null;
       const titleId = p?.kind === "T" ? p.id : dep?.titleId;
       const person = titleId ? (await familyOf(titleId)).find((x) => (p?.kind === "D" ? x.dependentId === p.id : x.kind === "MEMBER")) : null;

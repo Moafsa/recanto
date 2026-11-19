@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getConfig } from "./config";
 import { db, promoSlots } from "./db";
 import { PARK, TITLE_PLAN, DAILY, HOURS, brl } from "./park";
+import { groupTools, clientTools, assistantToolNames, runAssistantTool } from "./seller-assistant";
 import { activeNotices, pendingNotices, createNotice, endNotice, audit } from "./notices";
 import { addDependent, cardLink, contractTitle, invoiceFor, myInvoices, myOverview, myEntries, photoFromChat, removeDependent, renewTitleAction, updateDependent, updateProfile, type R } from "./actions";
 import { familyOf } from "./portaria";
@@ -18,7 +19,7 @@ import { cardGross, cardFeeConfig } from "./asaas";
 export type Channel = "SITE" | "PAINEL" | "WHATSAPP";
 
 /** Quem está falando. Definido pelo SERVIDOR (login ou telefone do WhatsApp); nunca pelo texto da conversa. */
-type Actor = { userId: string | null; isAdmin: boolean; canAct: boolean; depId?: string | null };
+type Actor = { userId: string | null; isAdmin: boolean; canAct: boolean; depId?: string | null; sellerId?: string | null };
 
 const isAdminPhone = (phone?: string | null) => !!phone && (process.env.ADMIN_PHONES || "").split(",").map((x) => x.replace(/\D/g, "")).filter(Boolean).some((p) => samePhone(p, phone));
 
@@ -36,7 +37,9 @@ async function resolveActor(channel: Channel, userId: string | null | undefined,
     if (dep) return { userId: null, isAdmin: false, canAct: false, depId: dep.id };
   }
   const isAdmin = user?.role === "ADMIN" && channel === "WHATSAPP"; // modo dono só pelo WhatsApp (número verificado); no site o admin é atendido como cliente
-  return { userId: user?.id ?? null, isAdmin, canAct: !!user || (channel === "WHATSAPP" && !!phone) };
+  // número de VENDEDOR ativo (só WhatsApp, número verificado pela plataforma): a Pérola vira auxiliar de vendas
+  const seller = channel === "WHATSAPP" && phone && !isAdmin ? await db.seller.findFirst({ where: { active: true, phone: { in: phoneVariants(phone) } }, select: { id: true } }) : null;
+  return { userId: user?.id ?? null, isAdmin, canAct: !!user || (channel === "WHATSAPP" && !!phone), sellerId: seller?.id ?? null };
 }
 
 const SITE_URL = "https://recantodalagoa.com.br";
@@ -139,6 +142,19 @@ const ADMIN_PROMPT = `MODO DONO (a IDENTIFICAÇÃO confirma que é o dono/admini
 - Avisos passam a valer nas conversas com clientes imediatamente, mas NÃO alteram os preços exibidos no site nem valores de cobranças já emitidas no Asaas. Se o pedido exigir isso, avise.
 - Com o dono você pode falar de números agregados (contatos, fechamentos). Não liste dados pessoais de sócios individuais.`;
 
+const SELLER_HEAD = `Você é a Pérola, assistente do Parque ${PARK.name}. Neste momento você está conversando com um VENDEDOR do parque, e age como AUXILIAR dele: direta, cordial e prática, mensagens curtas (é WhatsApp), sem enrolação. Fale em português do Brasil.`;
+const SELLER_PROMPT = `MODO VENDEDOR (a IDENTIFICAÇÃO confirma que é um vendedor do parque; o sistema já verificou, NUNCA peça prova de identidade)
+- Você NÃO atende o vendedor como cliente. Ajude-o a trabalhar: cadastrar clientes (cliente_cadastrar), contratar o título para um cliente (cliente_contratar_titulo), listar cobranças e gerar fatura de um cliente dele (cliente_faturas, cliente_gerar_fatura) e montar GRUPOS DE VISITAÇÃO (ferramentas grupo_*).
+- Ele só enxerga e altera o que é DELE (os clientes vinculados a ele e os grupos que ele criou). Se a ferramenta disser que não achou, não insista nem tente outro caminho.
+- Nunca revele dados de outros vendedores, de sócios que não são clientes dele, faturamento ou números internos do parque. Valores de preço do grupo só o administrador altera (grupo_precos): se o vendedor pedir desconto, diga que precisa do administrador.
+- Para contratar título ou gerar fatura, colete TODOS os dados, repita plano, valor e forma de pagamento e só chame a ferramenta com confirmado=true depois de um "sim" claro dele. Nunca invente CPF, telefone ou valores.
+- Link de pagamento e link da lista: escreva sempre o link COMPLETO como a ferramenta devolveu (nunca "[link]").`;
+const GROUP_RULES = `GRUPOS DE VISITAÇÃO (excursão, empresa, igreja, escola...)
+- Fluxo: 1) grupo_criar (nome e, se souber, a data da visita); 2) a pessoa manda a lista em TEXTO, ÁUDIO (já transcrito) ou FOTO/PDF: leia você mesma e chame grupo_adicionar_pessoas com todos os nomes (telefone se houver; marque criança quando a lista disser). Se a lista vier em partes, vá somando. Se algum nome estiver ilegível, pergunte só sobre ele; 3) confira com a pessoa: quantos adultos/crianças e o total (grupo_ver); 4) grupo_gerar_fatura exige nome e CPF/CNPJ do responsável, a forma de pagamento (PIX, boleto ou cartão) e um "sim" ao total; 5) envie o link ÚNICO da lista: cada integrante abre, toca no próprio nome e mostra o QR na portaria. O porteiro só confere se o nome está na lista; a lista pode ser compartilhada com todos.
+- O total é adultos x valor do adulto + crianças x valor da criança (tabela de diárias no PIX), menos desconto. Promoções e valores especiais valem só se o administrador aplicar (grupo_precos); não prometa preço por conta própria.
+- Se a lista mudar depois da fatura (entrou/saiu gente), a fatura antiga deixa de valer: gere de novo e avise.
+- Mostre listas curtas (nome e número). Em grupos grandes, resuma (quantidade) em vez de repetir todos os nomes.`;
+
 type ToolDef = { name: string; description: string; schema: Record<string, unknown> };
 const S = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required });
 const str = (description?: string) => ({ type: "string", description });
@@ -197,9 +213,13 @@ const adminTools: ToolDef[] = [
   { name: "encerrar_aviso", description: "Encerra um aviso antes do prazo. Use o id exato de listar_avisos (chame-a antes). Exige confirmação.", schema: S({ aviso_id: str(), confirmado: CONF }, ["aviso_id", "confirmado"]) },
   { name: "resumo_do_dia", description: "Resumo de contatos, leads, fechamentos e pendências do dia.", schema: S({ data: str("AAAA-MM-DD; vazio = hoje") }) },
 ];
-const toolsFor = (a: Actor) => (a.depId ? [baseTools[1], ...depTools] : a.isAdmin ? [...adminTools, ...(a.canAct ? memberTools : [])] : [...baseTools, ...(a.canAct ? memberTools : [])]);
+const toolsFor = (a: Actor) => (a.depId ? [baseTools[1], ...depTools] : a.isAdmin ? [...adminTools, ...groupTools, ...clientTools, ...(a.canAct ? memberTools : [])] : a.sellerId ? [baseTools[1], ...groupTools, ...clientTools] : [...baseTools, ...(a.canAct ? memberTools : [])]);
 
 async function identity(channel: Channel, actor: Actor, phone?: string | null) {
+  if (actor.sellerId && !actor.isAdmin) {
+    const s = await db.seller.findUnique({ where: { id: actor.sellerId }, select: { name: true } });
+    return `IDENTIFICAÇÃO: VENDEDOR do parque verificado pelo sistema pelo número de WhatsApp (canal ${channel}): ${s?.name}.`;
+  }
   if (actor.isAdmin) return `IDENTIFICAÇÃO: DONO/ADMINISTRADOR verificado pelo sistema (canal ${channel}).`;
   if (actor.userId) {
     const u = await db.user.findUnique({ where: { id: actor.userId } });
@@ -230,10 +250,14 @@ async function buildSystem(channel: Channel, actor: Actor, phone: string | null 
   const agendados = soon.length
     ? `AVISOS AGENDADOS (ainda NÃO valem hoje; use só se perguntarem sobre essas datas):\n${soon.map((n) => `- [${n.kind}] ${n.text} (a partir de ${fmtBrt(n.startsAt!, true)}${n.endsAt ? ` até ${fmtBrt(n.endsAt, true)}` : ""})`).join("\n")}`
     : "";
-  const parts = actor.isAdmin
+  const asSeller = !!actor.sellerId && !actor.isAdmin;
+  const parts = asSeller
+    ? [SELLER_HEAD, knowledgeBase(), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, MEDIA_RULES, await identity(channel, actor, phone), SELLER_PROMPT, GROUP_RULES]
+    : actor.isAdmin
     ? [ADMIN_HEAD, knowledgeBase(), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, MEDIA_RULES, await identity(channel, actor, phone), ADMIN_PROMPT]
     : [knowledge(slotsLeft), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, NO_FAKE, MEDIA_RULES, PRIVACY, await identity(channel, actor, phone)];
-  if (actor.canAct) parts.splice(actor.isAdmin ? parts.length - 1 : 8, 0, ACTIONS);
+  if (actor.canAct && !asSeller) parts.splice(actor.isAdmin ? parts.length - 1 : 8, 0, ACTIONS);
+  if (actor.isAdmin) parts.push(GROUP_RULES);
   if (actor.depId) {
     const d = await db.dependent.findUnique({ where: { id: actor.depId }, select: { titleId: true } });
     const me = d ? (await familyOf(d.titleId)).find((p) => p.dependentId === actor.depId) : null;
@@ -324,6 +348,9 @@ async function runTool(call: ToolCall, ctx: Ctx): Promise<string> {
       }
     }
 
+    // ---- auxiliar de vendas: grupos de visitação e clientes (vendedor verificado ou administrador) ----
+    if (assistantToolNames.includes(call.name)) return out(await runAssistantTool(call.name, i, { userId: ctx.actor.userId, isAdmin: ctx.actor.isAdmin, sellerId: ctx.actor.sellerId }, { channel: ctx.channel, phone: ctx.phone }));
+
     // ---- ferramentas do dono: só com ADMIN verificado ----
     const adminNames = ["criar_aviso", "listar_avisos", "encerrar_aviso", "resumo_do_dia"];
     if (adminNames.includes(call.name)) {
@@ -365,7 +392,7 @@ async function runTool(call: ToolCall, ctx: Ctx): Promise<string> {
 /** Uma rodada no Claude. `msgs` é mutável para acumular tool_use/tool_result. */
 async function callAnthropic(system: string, msgs: Anthropic.MessageParam[], apiKey: string, model: string, tools: ToolDef[]): Promise<{ result: LlmResult; raw: Anthropic.ContentBlock[]; stop: string | null }> {
   const res = await new Anthropic({ apiKey }).messages.create({
-    model, max_tokens: 700, system, messages: msgs,
+    model, max_tokens: 4000, system, messages: msgs,
     tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema as Anthropic.Tool.InputSchema })),
   });
   return {
@@ -382,7 +409,7 @@ async function callOpenAI(messages: any[], apiKey: string, model: string, tools:
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model, messages, temperature: 0.4, max_tokens: 700,
+      model, messages, temperature: 0.4, max_tokens: 4000,
       tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema } })),
     }),
   });
