@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { getConfig } from "@/lib/config";
 import { brl } from "@/lib/park";
 import { fmtBrt } from "@/lib/time";
-import { payoutEnabled, payoutHour } from "@/lib/sellers";
+import { payoutEnabled, payoutHour, makeSellerToken } from "@/lib/sellers";
 import { Chip, Empty, PageHeader } from "../ui";
 import { Sellers, type SellerRow, type PayoutRow } from "./sellers-ui";
 
@@ -28,7 +28,7 @@ export default async function Vendedores() {
   const base = (appUrl || "https://recantodalagoa.com.br").replace(/\/$/, "");
   const sum = (id: string, st: string) => sums.find((x) => x.sellerId === id && x.status === st)?._sum.amountCents ?? 0;
   const rows: SellerRow[] = sellers.map((s) => ({
-    id: s.id, name: s.name, code: s.code, link: `${base}/v/${s.code}`, phone: s.phone ?? "", email: s.email ?? "", pixKey: s.pixKey ?? "", pixKeyType: s.pixKeyType ?? "",
+    id: s.id, name: s.name, code: s.code, link: `${base}/v/${s.code}`, access: `${base}/vendedor/${makeSellerToken(s.id, s.linkVer)}`, phone: s.phone ?? "", email: s.email ?? "", pixKey: s.pixKey ?? "", pixKeyType: s.pixKeyType ?? "",
     active: s.active, titleMode: s.titleMode, titleValue: s.titleValue, dailyMode: s.dailyMode, dailyValue: s.dailyValue, notes: s.notes ?? "",
     clients: (clientCounts.find((c) => c.sellerId === s.id)?._count ?? 0) + (leadCounts.find((c) => c.sellerId === s.id)?._count ?? 0),
     pending: sum(s.id, "PENDING"), paying: sum(s.id, "PAYING"), paid: sum(s.id, "PAID"),

@@ -1,5 +1,6 @@
 // Módulo de vendedores/afiliados: vínculo cliente↔vendedor, comissão e repasse diário por PIX (API do Asaas).
 import { cookies } from "next/headers";
+import { createHmac, timingSafeEqual } from "crypto";
 import { db } from "./db";
 import { asaas } from "./asaas";
 import { getConfig } from "./config";
@@ -171,4 +172,29 @@ export async function dailyPayoutJob() {
   if ((await SET("seller:payout:last")) === today) return;
   await db.setting.upsert({ where: { key: "seller:payout:last" }, update: { value: today }, create: { key: "seller:payout:last", value: today } });
   console.log("[repasse-vendedores]", today, JSON.stringify(await payoutAll()));
+}
+
+/* ───────── link de acesso do vendedor (sem senha, somente leitura) ───────── */
+const secret = () => process.env.SESSION_SECRET || "dev-secret-change-me-dev-secret-change-me";
+const sig = (p: string) => createHmac("sha256", secret()).update("vend:" + p).digest("base64url").slice(0, 24);
+export function makeSellerToken(id: string, ver: number) {
+  const p = `S:${id}:${ver}`;
+  return `${Buffer.from(p).toString("base64url")}.${sig(p)}`;
+}
+/** Confere assinatura e versão; devolve o vendedor (ativo ou não: ele ainda vê o que tem a receber). */
+export async function resolveSellerToken(token: string) {
+  const [a, s] = (token || "").split(".");
+  if (!a || !s) return null;
+  let p = ""; try { p = Buffer.from(a, "base64url").toString("utf8"); } catch { return null; }
+  const want = sig(p);
+  if (want.length !== s.length || !timingSafeEqual(Buffer.from(want), Buffer.from(s))) return null;
+  const m = /^S:([\w-]+):(\d{1,6})$/.exec(p);
+  if (!m) return null;
+  const seller = await db.seller.findUnique({ where: { id: m[1] } });
+  return seller && seller.linkVer === Number(m[2]) ? seller : null;
+}
+export async function sellerAccessUrl(id: string, rotate = false) {
+  const base = ((await getConfig("APP_URL")) || "https://recantodalagoa.com.br").replace(/\/$/, "");
+  const s = rotate ? await db.seller.update({ where: { id }, data: { linkVer: { increment: 1 } } }) : await db.seller.findUnique({ where: { id } });
+  return s ? `${base}/vendedor/${makeSellerToken(s.id, s.linkVer)}` : null;
 }

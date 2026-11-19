@@ -344,6 +344,7 @@ model Seller {
   dailyMode  String   @default("PERCENT")
   dailyValue Int      @default(0)
   notes      String?
+  linkVer    Int      @default(0) // versão do link de acesso do vendedor (trocar invalida o anterior)
   createdAt  DateTime @default(now())
 
   clients     User[]       @relation("SellerClients")
