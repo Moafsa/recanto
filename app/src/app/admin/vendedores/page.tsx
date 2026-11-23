@@ -5,17 +5,23 @@ import { getConfig } from "@/lib/config";
 import { brl } from "@/lib/park";
 import { fmtBrt } from "@/lib/time";
 import { payoutEnabled, payoutHour, makeSellerToken } from "@/lib/sellers";
+import { PERIODS, STAGES, emptyStat, periodStart, sellerStats } from "@/lib/seller-stats";
+import Link from "next/link";
 import { Chip, Empty, PageHeader } from "../ui";
 import { Sellers, type SellerRow, type PayoutRow } from "./sellers-ui";
 
 export const dynamic = "force-dynamic";
+const SHORT: Record<string, string> = { CONTACTED: "Contato", NEGOTIATING: "Negoc.", NEW: "Novos", WON: "Fech.", LOST: "Perd." };
 const KIND: Record<string, string> = { TITLE: "Título", RENEWAL: "Renovação", DAILY: "Diária" };
 const ST: Record<string, [string, "ok" | "warn" | "bad" | undefined]> = {
   PENDING: ["A pagar", "warn"], PAYING: ["Em repasse", "warn"], PAID: ["Pago", "ok"], CANCELLED: ["Cancelada", undefined], REVERSED: ["Estornada após pago", "bad"],
 };
 
-export default async function Vendedores() {
+export default async function Vendedores({ searchParams }: { searchParams: Promise<{ p?: string }> }) {
   await requirePage(["ADMIN"]);
+  const sp = await searchParams;
+  const per = PERIODS.some(([k]) => k === sp.p) ? sp.p! : "mes";
+  const stats = await sellerStats(periodStart(per));
   const [sellers, sums, clientCounts, leadCounts, commissions, payouts, enabled, hour, appUrl] = await Promise.all([
     db.seller.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }] }),
     db.commission.groupBy({ by: ["sellerId", "status"], _sum: { amountCents: true } }),
@@ -41,6 +47,19 @@ export default async function Vendedores() {
       <div className="grid gap-4 sm:grid-cols-3">
         {[["A pagar hoje", brl(pend), "soma de todos os vendedores"], ["Vendedores ativos", String(rows.filter((r) => r.active).length), `${rows.length} cadastrado${rows.length === 1 ? "" : "s"}`], ["Repasse automático", enabled ? `Ligado · ${hour}h` : "Desligado", "PIX via API do Asaas, uma vez por dia"]].map(([l, v, n]) => (
           <div key={l} className="a-card p-5"><div className="a-h">{l}</div><div className="num mt-2 text-[24px] font-extrabold leading-none">{v}</div><div className="a-faint mt-1.5 text-xs">{n}</div></div>))}
+      </div>
+      <h2 className="a-h mb-3 mt-8">Desempenho</h2>
+      <div className="mb-3 flex flex-wrap gap-1.5">{PERIODS.map(([k, l]) => (<Link key={k} href={`/admin/vendedores?p=${k}`} className={`a-chip h-8 px-3.5 text-[12.5px] ${per === k ? "brand" : ""}`}>{l}</Link>))}<span className="a-faint ml-2 self-center text-xs">Vendas e comissão no período; funil é a situação de hoje.</span></div>
+      <div className="a-card mb-8 overflow-x-auto">
+        {rows.length === 0 ? <p className="a-muted p-5 text-[13px]">Cadastre vendedores para ver o desempenho.</p> : (
+          <table className="w-full text-[13px]"><thead><tr className="a-faint text-left text-xs"><th className="px-2 py-3">Vendedor</th><th className="px-2 py-3 text-right">Leads</th>{STAGES.map(([k, l]) => <th key={k} className="px-2 py-3 text-right">{SHORT[k] ?? l}</th>)}<th className="px-2 py-3 text-right">Conversão</th><th className="px-2 py-3 text-right">Clientes</th><th className="px-2 py-3 text-right">Títulos</th><th className="px-2 py-3 text-right">Renov.</th><th className="px-2 py-3 text-right">Diárias</th><th className="px-2 py-3 text-right">Vendido</th><th className="px-2 py-3 text-right">Comissão</th></tr></thead>
+            <tbody>{rows.map((r) => { const st = stats.get(r.id) ?? emptyStat(); const won = st.byStage.WON ?? 0; return (
+              <tr key={r.id} className="border-t" style={{ borderColor: "var(--line)" }}>
+                <td className="px-2 py-3 font-bold"><Link href={`/admin/vendedores/${r.id}?p=${per}`} className="underline-offset-2 hover:underline">{r.name}</Link>{!r.active && <span className="a-faint ml-1 text-xs font-normal">(inativo)</span>}</td>
+                <td className="num px-2 py-3 text-right">{st.leads}</td>{STAGES.map(([k]) => <td key={k} className="num px-2 py-3 text-right">{st.byStage[k] ?? 0}</td>)}
+                <td className="num px-2 py-3 text-right">{st.leads ? `${Math.round((won / st.leads) * 100)}%` : "—"}</td><td className="num px-2 py-3 text-right">{st.clients}</td>
+                <td className="num px-2 py-3 text-right">{st.titles}</td><td className="num px-2 py-3 text-right">{st.renewals}</td><td className="num px-2 py-3 text-right">{st.dailies}</td>
+                <td className="num px-2 py-3 text-right">{brl(st.titlesBase + st.renewalsBase + st.dailiesBase)}</td><td className="num px-2 py-3 text-right font-bold">{brl(st.commission)}</td></tr>); })}</tbody></table>)}
       </div>
       <Sellers sellers={rows} payouts={pays} enabled={enabled} hour={hour} />
       <h2 className="a-h mb-3 mt-10">Comissões recentes</h2>
