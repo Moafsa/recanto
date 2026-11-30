@@ -8,6 +8,9 @@ import { getConfig } from "./config";
 import { normalizePhone } from "./phone";
 
 export const MAX_GROUP = 300;
+/** Situações em que a lista e os valores não mudam mais. */
+export const LOCKED = ["PAID", "CANCELLED", "CLOSED"];
+export const lockedMsg = (status: string) => (status === "PAID" ? "Grupo já quitado: não dá para mexer (fale com o administrador)." : status === "CLOSED" ? "Grupo encerrado: não dá para mexer." : "Grupo cancelado.");
 
 export async function newGroup(opts: { name: string; visitDate?: string | null; note?: string | null; sellerId?: string | null; createdById?: string | null; pool?: boolean }) {
   const prices = await getPrices(), pool = prices.split ? opts.pool !== false : true;
@@ -27,7 +30,7 @@ const isChild = (t?: string) => /crian|child|menor|filh/i.test(t || "");
 export async function addMembers(groupId: string, people: PersonIn[]) {
   const g = await db.group.findUnique({ where: { id: groupId }, include: { members: true } });
   if (!g) return { ok: false as const, message: "Grupo não encontrado." };
-  if (g.status === "PAID" || g.status === "CANCELLED") return { ok: false as const, message: g.status === "PAID" ? "A fatura deste grupo já foi paga: não dá para mexer na lista (fale com o administrador)." : "Grupo cancelado." };
+  if (LOCKED.includes(g.status)) return { ok: false as const, message: lockedMsg(g.status) };
   const have = new Set(g.members.map((m) => `${m.name.toLowerCase()}|${m.phone ?? ""}`));
   const rows: { groupId: string; name: string; phone: string | null; kind: string }[] = [];
   for (const p of people) {
@@ -40,12 +43,16 @@ export async function addMembers(groupId: string, people: PersonIn[]) {
     rows.push({ groupId, name, phone, kind: isChild(p.tipo) ? "CHILD" : "ADULT" });
   }
   if (g.members.length + rows.length > MAX_GROUP) return { ok: false as const, message: `Limite de ${MAX_GROUP} pessoas por grupo.` };
+  let invalidatedInvoice = false;
   if (rows.length) {
     await db.groupMember.createMany({ data: rows });
-    // a lista mudou depois da fatura: a fatura anterior não vale mais
-    if (g.status === "INVOICED" && g.fixedCents == null) await db.group.update({ where: { id: groupId }, data: { status: "OPEN" } });
+    // se o total mudou, a cobrança do saldo é cancelada no Asaas para ninguém pagar o valor antigo
+    const { refreshGroup } = await import("./group-pay");
+    const had = await db.groupPayment.count({ where: { groupId, status: "PENDING", full: true } });
+    await refreshGroup(groupId);
+    invalidatedInvoice = had > 0 && (await db.groupPayment.count({ where: { groupId, status: "PENDING", full: true } })) === 0;
   }
-  return { ok: true as const, added: rows.length, skipped: people.length - rows.length, invalidatedInvoice: g.status === "INVOICED" && g.fixedCents == null && rows.length > 0 };
+  return { ok: true as const, added: rows.length, skipped: people.length - rows.length, invalidatedInvoice };
 }
 
 export function totals(g: { adultCents: number; childCents: number; discountCents: number; fixedCents?: number | null; corkageCents?: number }, members: { kind: string }[]) {
@@ -65,11 +72,14 @@ export async function describeGroup(id: string) {
   const g = await db.group.findUnique({ where: { id }, include: { members: { orderBy: { createdAt: "asc" } } } });
   if (!g) return null;
   const t = totals(g, g.members);
+  const { account } = await import("./group-pay");
+  const a = (await account(g.id))!;
   return {
+    pago: brl(a.paidCents), saldo: brl(a.balanceCents), pagamentos: a.payments.filter((p) => p.status === "PAID" || p.status === "PENDING").map((p) => ({ id: p.id, valor: brl(p.cents), forma: p.methodLabel, quemPagou: p.payer, situacao: p.status === "PAID" ? "pago" : "link em aberto", cobreSaldoInteiro: p.full, pessoas: p.people, link: p.url, lancadoPor: p.by })),
     id: g.id, nome: g.name, ingresso: g.pool ? "com piscina" : "somente parque (sem piscina)", dataVisita: g.visitDate, situacao: g.status, link: await groupUrl(g.token),
     adultos: t.adults, criancas: t.children, valorAdulto: brl(g.adultCents), valorCrianca: brl(g.childCents), desconto: g.discountCents && g.fixedCents == null ? brl(g.discountCents) : null, valorFechado: g.fixedCents != null ? brl(g.fixedCents) : null, taxaDeRolha: g.corkageCents ? brl(g.corkageCents) : null, total: brl(t.totalCents),
     fatura: g.invoiceUrl ? { link: g.invoiceUrl, valor: g.invoiceCents ? brl(g.invoiceCents) : null, paga: g.status === "PAID" } : null,
-    pessoas: g.members.map((m, i) => ({ n: i + 1, id: m.id, nome: m.name, telefone: m.phone, tipo: m.kind === "CHILD" ? "criança" : "adulto", entrou: !!m.enteredAt })),
+    pessoas: g.members.map((m, i) => ({ n: i + 1, id: m.id, nome: m.name, telefone: m.phone, tipo: m.kind === "CHILD" ? "criança" : "adulto", entrou: !!m.enteredAt, pagamento: a.members.find((x) => x.id === m.id)?.state === "paid" ? "pago" : a.members.find((x) => x.id === m.id)?.state === "pending" ? "link em aberto" : "não consta" })),
   };
 }
 
@@ -80,16 +90,18 @@ export async function describeGroup(id: string) {
 export async function setGroupDeal(groupId: string, deal: { fixedCents?: number | null; corkage?: boolean }) {
   const g = await db.group.findUnique({ where: { id: groupId } });
   if (!g) return { ok: false as const, message: "Grupo não encontrado." };
-  if (g.status === "PAID" || g.status === "CANCELLED") return { ok: false as const, message: g.status === "PAID" ? "Grupo já pago: não dá para mudar o valor." : "Grupo cancelado." };
+  if (LOCKED.includes(g.status)) return { ok: false as const, message: lockedMsg(g.status) };
   const fixedCents = deal.fixedCents === undefined ? g.fixedCents : deal.fixedCents;
   if (fixedCents !== null && (fixedCents < 500 || fixedCents > 10_000_000)) return { ok: false as const, message: "O valor fechado precisa ser de pelo menos R$ 5,00." };
   const corkageCents = deal.corkage === undefined ? g.corkageCents : deal.corkage ? g.corkageCents || (await getPrices()).corkage : 0;
   if (fixedCents === g.fixedCents && corkageCents === g.corkageCents) return { ok: true as const, changed: false, cancelledInvoice: false };
-  if (g.asaasId) {
-    const { deleteAsaasPayment } = await import("./asaas");
-    const r = await deleteAsaasPayment(g.asaasId);
-    if (!r.ok) return { ok: false as const, message: "Não consegui cancelar a fatura anterior no Asaas (talvez já tenha sido paga). Nada foi alterado." };
-  }
-  await db.group.update({ where: { id: g.id }, data: { fixedCents, corkageCents, asaasId: null, invoiceUrl: null, invoiceCents: null, status: "OPEN" } });
-  return { ok: true as const, changed: true, cancelledInvoice: !!g.asaasId };
+  const { dropFullInvoice, refreshGroup, money } = await import("./group-pay");
+  const full = (await db.group.findUniqueOrThrow({ where: { id: g.id }, include: { members: true, payments: true } }));
+  const next = money({ ...full, fixedCents, corkageCents });
+  if (next.totalCents < next.paidCents) return { ok: false as const, message: `Já foram recebidos ${brl(next.paidCents)}: o total não pode ficar menor que isso.` };
+  const had = full.payments.some((p) => p.status === "PENDING");
+  if (!(await dropFullInvoice(g.id))) return { ok: false as const, message: "Não consegui cancelar a fatura anterior no Asaas (talvez já tenha sido paga). Nada foi alterado." };
+  await db.group.update({ where: { id: g.id }, data: { fixedCents, corkageCents } });
+  await refreshGroup(g.id);
+  return { ok: true as const, changed: true, cancelledInvoice: had && (await db.groupPayment.count({ where: { groupId: g.id, status: "PENDING", full: true } })) === 0 && full.payments.some((p) => p.status === "PENDING" && p.full) };
 }

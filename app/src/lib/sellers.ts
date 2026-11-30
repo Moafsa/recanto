@@ -88,8 +88,9 @@ export async function accrueTitleCommissions(titleId: string) {
 }
 
 /** Comissão de diária: vale na entrada registrada na portaria, se o visitante é cliente de algum vendedor. */
-export async function accrueDailyCommission(entryId: string, opts: { sellerId?: string | null; leadId: string | null; phone: string | null; name: string | null; totalCents: number }) {
+export async function accrueDailyCommission(entryId: string, opts: { exact?: boolean; sellerId?: string | null; leadId: string | null; phone: string | null; name: string | null; totalCents: number }) {
   let sellerId: string | null = opts.sellerId ?? null;
+  if (opts.exact && !sellerId) return;
   if (!sellerId && opts.leadId) sellerId = (await db.lead.findUnique({ where: { id: opts.leadId }, select: { sellerId: true } }))?.sellerId ?? null;
   if (!sellerId && opts.phone) sellerId = (await db.user.findFirst({ where: { phone: { in: phoneVariants(opts.phone) }, sellerId: { not: null } }, select: { sellerId: true } }))?.sellerId ?? null;
   if (!sellerId || opts.totalCents <= 0) return;
@@ -100,17 +101,24 @@ export async function accrueDailyCommission(entryId: string, opts: { sellerId?: 
     await db.commission.create({ data: { sellerId, kind: "DAILY", entryId, clientName: opts.name, baseCents: opts.totalCents, amountCents: c.amountCents, rate: c.rate } }).catch(() => {});
 }
 
-/** Grupo pago: comissão de diária sobre o total líquido do grupo (uma vez; entryId "group:ID" evita duplicar). */
+/**
+ * Grupo quitado ou encerrado pelo administrador: comissão de diária sobre o que ENTROU, tirando a rolha
+ * (uma por grupo; entryId "group:ID" evita duplicar e permite recalcular enquanto não foi repassada).
+ */
 export async function accrueGroupCommission(groupId: string) {
   const { totals } = await import("./groups");
-  const g = await db.group.findUnique({ where: { id: groupId }, include: { members: true } });
+  const g = await db.group.findUnique({ where: { id: groupId }, include: { members: true, payments: { where: { status: "PAID" } } } });
   if (!g?.sellerId) return;
   const seller = await db.seller.findUnique({ where: { id: g.sellerId } });
   if (!seller) return;
-  const base = totals(g, g.members).visitCents; // rolha não comissiona
+  const t = totals(g, g.members), received = Math.min(g.payments.reduce((s, p) => s + p.cents, 0), t.totalCents);
+  const base = Math.max(0, received - t.corkageCents); // o que entrou cobre a rolha primeiro; rolha não comissiona
   const c = commissionOf({ mode: seller.dailyMode, value: seller.dailyValue }, base);
-  if (c.amountCents > 0)
-    await db.commission.create({ data: { sellerId: seller.id, kind: "DAILY", entryId: `group:${g.id}`, clientName: `Grupo ${g.name}`, baseCents: base, amountCents: c.amountCents, rate: c.rate } }).catch(() => {});
+  const amountCents = Math.min(c.amountCents, base), entryId = `group:${g.id}`;
+  const data = { baseCents: base, amountCents, rate: c.rate };
+  const had = await db.commission.findUnique({ where: { entryId } });
+  if (had) { if (had.status === "PENDING" || had.status === "CANCELLED") await db.commission.update({ where: { id: had.id }, data: { ...data, status: amountCents > 0 ? "PENDING" : "CANCELLED" } }); return; }
+  if (amountCents > 0) await db.commission.create({ data: { sellerId: seller.id, kind: "DAILY", entryId, clientName: `Grupo ${g.name}`, ...data } }).catch(() => {});
 }
 export async function cancelGroupCommission(groupId: string) {
   const c = await db.commission.findUnique({ where: { entryId: `group:${groupId}` } });

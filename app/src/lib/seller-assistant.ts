@@ -4,16 +4,18 @@ import { db } from "./db";
 import { brl } from "./park";
 import { phoneVariants, normalizePhone } from "./phone";
 import { cpfValid } from "./rules";
-import { addMembers, describeGroup, groupUrl, newGroup, setGroupDeal, totals, MAX_GROUP } from "./groups";
+import { addMembers, describeGroup, groupUrl, newGroup, setGroupDeal, totals, LOCKED, lockedMsg, MAX_GROUP } from "./groups";
 import { cancelExtra, createExtra, sellerOfPhone } from "./extras";
-import { chargeGroup, type BillingType } from "./asaas";
+import type { BillingType } from "./asaas";
+import { cancelLink, createLink, dropFullInvoice, recordCounter, refreshGroup } from "./group-pay";
 import { contractTitle, invoiceFor, myInvoices, type R } from "./actions";
 import { logActivity } from "./crm";
 import { audit } from "./notices";
 import { upsertUser } from "./session";
 import { ensureSellerUser, sellerAccessUrl } from "./sellers";
 import { getConfig } from "./config";
-import { parseBrt } from "./time";
+import { reassignGroup, reassignPass } from "./reassign";
+import { brtDate, parseBrt } from "./time";
 
 export type AssistActor = { userId: string | null; isAdmin: boolean; sellerId?: string | null };
 type Tool = { name: string; description: string; schema: Record<string, unknown> };
@@ -43,6 +45,12 @@ export const invoiceTools: Tool[] = [
   { name: "avulsa_listar", description: "Lista as últimas faturas avulsas (vendedor: só as dele), com situação e link.", schema: S({}) },
   { name: "avulsa_cancelar", description: "Cancela uma fatura avulsa ainda não paga (id de avulsa_listar).", schema: S({ fatura_id: str(), confirmado: CONF }, ["fatura_id", "confirmado"]) },
 ];
+export const payTools: Tool[] = [
+  { name: "grupo_conta", description: "Mostra a conta do grupo: total, recebido, falta, lançamentos (com id) e quem já está pago.", schema: S({ grupo_id: GID }) },
+  { name: "grupo_receber_balcao", description: "Registra pagamento JÁ RECEBIDO no parque (dinheiro, maquininha ou PIX direto) para o grupo, inteiro ou uma parte.", schema: S({ grupo_id: GID, valor: { type: "number", description: "em reais" }, forma: { type: "string", enum: ["DINHEIRO", "DEBITO", "CREDITO", "PIX_DIRETO"] }, quem_pagou: str(), pessoas: { type: "array", items: { type: "string" }, description: "nomes ou números da lista das pessoas cobertas (opcional)" }, confirmado: CONF }, ["valor", "forma", "quem_pagou", "confirmado"]) },
+  { name: "grupo_link_parte", description: "Gera um link do Asaas para alguém pagar UMA PARTE do grupo (para o total/saldo inteiro use grupo_gerar_fatura).", schema: S({ grupo_id: GID, valor: { type: "number", description: "em reais" }, quem_paga: str("nome"), cpf_cnpj: str(), pagamento: PAG, pessoas: { type: "array", items: { type: "string" }, description: "nomes ou números da lista (opcional)" }, confirmado: CONF }, ["valor", "quem_paga", "cpf_cnpj", "pagamento", "confirmado"]) },
+  { name: "grupo_cancelar_link", description: "Cancela um link de pagamento em aberto do grupo (id de grupo_conta).", schema: S({ grupo_id: GID, pagamento_id: str(), confirmado: CONF }, ["pagamento_id", "confirmado"]) },
+];
 export const clientTools: Tool[] = [
   { name: "cliente_cadastrar", description: "Cadastra um cliente/interessado (lead) vinculado a quem pede. Se o telefone já existir, só atualiza.", schema: S({ nome: str(), telefone: str("com DDD"), interesse: { type: "string", enum: ["TITULO", "DIARIA", "FESTA", "CAMPING", "OUTRO"] }, observacao: str() }, ["nome", "telefone"]) },
   { name: "cliente_contratar_titulo", description: "Contrata o título de sócio PARA um cliente (cria cadastro, título, dependentes e gera a cobrança). Exige todos os dados e confirmação clara do plano e da forma de pagamento. O cliente fica vinculado ao vendedor.", schema: S({
@@ -57,6 +65,8 @@ export const selfTools: Tool[] = [
 ];
 const VEND = str("nome (ou parte do nome) ou WhatsApp do vendedor");
 export const delegateTools: Tool[] = [
+  { name: "diarias_listar", description: "Lista as diárias vendidas num dia (id, família, valor, vendedor atual).", schema: S({ data: str("AAAA-MM-DD (padrão: hoje)") }) },
+  { name: "venda_mover", description: "Passa uma DIÁRIA (id de diarias_listar) ou um GRUPO (id de grupo_ver) para outro vendedor, junto com a comissão ainda não paga.", schema: S({ tipo: { type: "string", enum: ["DIARIA", "GRUPO"] }, id: str(), vendedor: str("nome ou WhatsApp do vendedor; 'nenhum' tira o vendedor"), confirmado: CONF }, ["tipo", "id", "vendedor", "confirmado"]) },
   { name: "vendedores_listar", description: "Lista os vendedores ativos (nome, WhatsApp, quantos clientes). Use antes de delegar se houver dúvida de quem é.", schema: S({}) },
   { name: "delegar_cliente", description: "Passa um cliente/lead (pelo telefone) para um vendedor: ele passa a ver o cliente no funil e nas conversas, e comissiona as compras futuras. Se o cliente já é de outro vendedor, só troque com pedido claro do administrador (confirmado=true).", schema: S({ telefone: str("WhatsApp do cliente"), vendedor: VEND, confirmado: CONF }, ["telefone", "vendedor", "confirmado"]) },
   { name: "tarefas_abertas", description: "Lista as tarefas em aberto (com id) para escolher quais delegar.", schema: S({ busca: str("filtra pelo texto, opcional") }) },
@@ -65,7 +75,7 @@ export const delegateTools: Tool[] = [
     novas: { type: "array", items: S({ texto: str(), prazo: str("AAAA-MM-DD ou AAAA-MM-DDTHH:mm (Brasília), opcional"), telefone_cliente: str("lead/cliente ligado à tarefa, opcional") }, ["texto"]) },
     com_cliente: { type: "boolean" }, confirmado: CONF }, ["vendedor", "confirmado"]) },
 ];
-export const assistantToolNames = [...groupTools, ...invoiceTools, ...clientTools, ...selfTools, ...delegateTools].map((t) => t.name);
+export const assistantToolNames = [...payTools, ...groupTools, ...invoiceTools, ...clientTools, ...selfTools, ...delegateTools].map((t) => t.name);
 
 const ok = (message: string, data?: unknown): R => ({ ok: true, message, data });
 const fail = (message: string): R => ({ ok: false, message });
@@ -112,6 +122,21 @@ export async function runAssistantTool(name: string, i: Record<string, any>, a: 
     return ok("Links do vendedor. O link logado é PESSOAL: avise para não compartilhar (quem tem o link entra como ele).", {
       linkLogado: await sellerAccessUrl(s.id), linkDeVenda: `${base}/v/${s.code}/cadastro`, linkDeIndicacaoDoSite: `${base}/v/${s.code}`,
     });
+  }
+  if (name === "diarias_listar" || name === "venda_mover") {
+    if (!a.isAdmin) return fail("Só o administrador move vendas entre vendedores.");
+    if (name === "diarias_listar") {
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(i.data || "")) ? String(i.data) : brtDate();
+      const ps = await db.dayPass.findMany({ where: { date }, orderBy: { createdAt: "desc" }, take: 40, include: { people: { select: { id: true } } } });
+      const names = new Map((await db.seller.findMany({ select: { id: true, name: true } })).map((s) => [s.id, s.name]));
+      return ok(ps.length ? `Diárias de ${date} (até 40)` : `Nenhuma diária em ${date}.`, ps.map((p) => ({ id: p.id, familia: p.holderName, pessoas: p.people.length, valor: brl(p.totalCents), hora: p.createdAt.toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }), vendedor: p.sellerId ? names.get(p.sellerId) ?? null : null })));
+    }
+    if (i.confirmado !== true) return fail("Falta a confirmação clara do administrador. Diga qual venda vai para quem e peça um 'sim'.");
+    let sellerId: string | null = null;
+    if (!/^(nenhum|sem vendedor|ninguem|ninguém)$/i.test(String(i.vendedor || "").trim())) { const f = await findSeller(String(i.vendedor || "")); if ("error" in f) return fail(f.error); sellerId = f.seller!.id; }
+    const actor = { userId: who, name: "Administrador (Pérola)" };
+    const r = i.tipo === "GRUPO" ? await reassignGroup(String(i.id || ""), sellerId, actor) : await reassignPass(String(i.id || ""), sellerId, actor);
+    return r.ok ? ok(r.message) : fail(r.message);
   }
   if (name === "vendedores_listar" || name === "delegar_cliente" || name === "tarefas_abertas" || name === "delegar_tarefas") {
     if (!a.isAdmin) return fail("Só o administrador delega clientes e tarefas.");
@@ -240,6 +265,39 @@ export async function runAssistantTool(name: string, i: Record<string, any>, a: 
   if (name.startsWith("grupo_")) {
     const g = await scopedGroup(a, i.grupo_id ? String(i.grupo_id) : undefined);
     if (!g) return fail(i.grupo_id ? NOGROUP : "Você não tem grupo aberto. Crie um com grupo_criar.");
+    if (["grupo_conta", "grupo_receber_balcao", "grupo_link_parte", "grupo_cancelar_link"].includes(name)) {
+      const view = async () => describeGroup(g.id).then((d) => d && { grupo: d.nome, total: d.total, pago: d.pago, falta: d.saldo, situacao: d.situacao, pagamentos: d.pagamentos, pessoas: d.pessoas.slice(0, 80).map((p) => ({ n: p.n, nome: p.nome, pagamento: p.pagamento })) });
+      if (name === "grupo_conta") return ok("Conta do grupo", await view());
+      if (i.confirmado !== true) return fail("Falta a confirmação clara. Repita valor, forma e quem está pagando e peça um 'sim'.");
+      const seller = a.sellerId ? await db.seller.findUnique({ where: { id: a.sellerId }, select: { name: true, userId: true, canReceive: true } }) : null;
+      if (name === "grupo_receber_balcao" && !a.isAdmin && !seller?.canReceive) return fail("O administrador não liberou a baixa de pagamento para este vendedor. Ofereça um link de pagamento (grupo_link_parte), ou o cliente paga na portaria, ou peça a liberação ao administrador.");
+      const actor = { userId: who ?? seller?.userId ?? null, name: a.isAdmin ? "Administrador (Pérola)" : `${seller?.name ?? "Vendedor"} (vendedor, via Pérola)` };
+      if (name === "grupo_cancelar_link") {
+        const p = await db.groupPayment.findUnique({ where: { id: String(i.pagamento_id || "") } });
+        if (!p || p.groupId !== g.id) return fail("Não achei esse link neste grupo (veja grupo_conta).");
+        const r = await cancelLink(p.id, actor);
+        return r.ok ? ok("Link cancelado.", await view()) : fail(r.message);
+      }
+      const ms = await db.groupMember.findMany({ where: { groupId: g.id }, orderBy: { createdAt: "asc" } });
+      const ids: string[] = [];
+      for (const raw of Array.isArray(i.pessoas) ? i.pessoas.map((x: unknown) => String(x).trim()).filter(Boolean) : []) {
+        const hits = /^\d+$/.test(raw) ? [ms[Number(raw) - 1]].filter(Boolean) : ms.filter((x) => x.name.toLowerCase() === raw.toLowerCase());
+        const found = hits.length ? hits : ms.filter((x) => x.name.toLowerCase().includes(raw.toLowerCase()));
+        if (found.length !== 1) return fail(found.length ? `Há mais de uma pessoa para "${raw}": peça o número na lista.` : `Não achei "${raw}" na lista.`);
+        ids.push(found[0].id);
+      }
+      const cents = typeof i.valor === "number" && Number.isFinite(i.valor) ? Math.round(i.valor * 100) : 0;
+      if (name === "grupo_receber_balcao") {
+        const r = await recordCounter({ groupId: g.id, cents, method: i.forma, payerName: String(i.quem_pagou || ""), memberIds: ids }, actor);
+        return r.ok ? ok("Recebimento registrado.", await view()) : fail(r.message);
+      }
+      const doc = String(i.cpf_cnpj || "").replace(/\D/g, "");
+      if (!(doc.length === 14 || (doc.length === 11 && cpfValid(doc)))) return fail("CPF/CNPJ de quem vai pagar é inválido.");
+      const nm = String(i.quem_paga || "").trim();
+      if (nm.length < 3) return fail("Informe o nome de quem vai pagar.");
+      const r = await createLink({ groupId: g.id, cents, payerName: nm, cpfCnpj: doc, billing: (BILL[String(i.pagamento) as "PIX"] ?? "PIX") as BillingType, memberIds: ids }, actor);
+      return r.ok ? ok("Link da parte gerado. A baixa é automática quando for pago.", { link: r.url, valor: brl(r.grossCents), taxaDoCartaoIncluida: r.feeCents ? brl(r.feeCents) : null }) : fail(r.message);
+    }
     if (name === "grupo_atualizar") {
       await db.group.update({ where: { id: g.id }, data: { name: i.nome ? String(i.nome).trim().slice(0, 80) : undefined, visitDate: /^\d{4}-\d{2}-\d{2}$/.test(String(i.data_visita || "")) ? i.data_visita : undefined, note: i.observacao ? String(i.observacao).slice(0, 300) : undefined } });
       return ok("Grupo atualizado.", await describeGroup(g.id));
@@ -254,15 +312,15 @@ export async function runAssistantTool(name: string, i: Record<string, any>, a: 
     }
     if (name === "grupo_remover_pessoa") {
       if (i.confirmado !== true) return fail("Falta a confirmação clara. Pergunte antes de remover.");
-      if (g.status === "PAID") return fail("Grupo já pago: só o administrador mexe na lista.");
+      if (LOCKED.includes(g.status)) return fail(lockedMsg(g.status));
       const ms = await db.groupMember.findMany({ where: { groupId: g.id }, orderBy: { createdAt: "asc" } });
       const ref = String(i.pessoa || "").trim();
       const m = /^\d+$/.test(ref) ? ms[Number(ref) - 1] : ms.find((x) => x.name.toLowerCase() === ref.toLowerCase());
       if (!m) return fail("Não achei essa pessoa na lista.");
+      if (m.paymentId) return fail("Esta pessoa tem pagamento ou link lançado: cancele o link antes (estorno de balcão é com o administrador).");
       await db.groupMember.delete({ where: { id: m.id } });
-      const reopen = g.status === "INVOICED" && g.fixedCents == null;
-      if (reopen) await db.group.update({ where: { id: g.id }, data: { status: "OPEN" } });
-      return ok(`${m.name} removido(a).${reopen ? " A fatura anterior não vale mais: gere de novo." : ""}`);
+      await refreshGroup(g.id);
+      return ok(`${m.name} removido(a). Se o total mudou, uma fatura do saldo em aberto é cancelada: confira com grupo_conta.`);
     }
     if (name === "grupo_valor_fechado" || name === "grupo_rolha") {
       if (i.confirmado !== true) return fail("Falta a confirmação clara. Repita o valor e peça um 'sim'.");
@@ -277,10 +335,12 @@ export async function runAssistantTool(name: string, i: Record<string, any>, a: 
       if (i.confirmado !== true) return fail("Falta a confirmação clara do administrador.");
       const cents = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100000 ? Math.round(v * 100) : undefined);
       const data = { adultCents: cents(i.valor_adulto), childCents: cents(i.valor_crianca), discountCents: cents(i.desconto_total) };
-      if (g.status === "PAID") return fail("Grupo já pago: não dá para mudar os valores.");
-      await db.group.update({ where: { id: g.id }, data: { ...data, ...(g.status === "INVOICED" ? { status: "OPEN" } : {}) } });
+      if (LOCKED.includes(g.status)) return fail(lockedMsg(g.status));
+      if (!(await dropFullInvoice(g.id))) return fail("Não consegui cancelar a cobrança em aberto no Asaas. Nada foi alterado.");
+      await db.group.update({ where: { id: g.id }, data });
+      await refreshGroup(g.id);
       await audit({ actorId: who ?? undefined, channel: ctx.channel, action: "GRUPO_PRECOS", detail: `${g.id}: ${JSON.stringify(data)}` });
-      return ok(`Valores atualizados.${g.status === "INVOICED" ? " A fatura anterior não vale mais: gere de novo." : ""}`, await describeGroup(g.id));
+      return ok("Valores atualizados. Se havia fatura do saldo com outro valor, ela foi cancelada: gere de novo.", await describeGroup(g.id));
     }
     if (name === "grupo_gerar_fatura") {
       if (i.confirmado !== true) return fail("Falta a confirmação do total. Mostre o total e peça um 'sim'.");
@@ -288,11 +348,10 @@ export async function runAssistantTool(name: string, i: Record<string, any>, a: 
       if (!(doc.length === 14 || (doc.length === 11 && cpfValid(doc)))) return fail("CPF/CNPJ do responsável inválido.");
       const nm = String(i.responsavel_nome || "").trim();
       if (nm.length < 3) return fail("Informe o nome do responsável.");
-      try {
-        const r = await chargeGroup(g.id, { name: nm, cpfCnpj: doc, billing: BILL[String(i.pagamento) as "PIX"] as BillingType ?? "PIX" });
-        await audit({ actorId: who ?? undefined, channel: ctx.channel, action: "GRUPO_FATURA", detail: `${g.id} ${r.grossCents}` });
-        return ok(r.reused ? "Este grupo já tinha fatura com o mesmo valor." : "Fatura do grupo gerada.", { link: r.url, valor: brl(r.grossCents), taxaDoCartaoIncluida: r.feeCents ? brl(r.feeCents) : null, linkDaLista: await groupUrl(g.token) });
-      } catch (e) { const m = (e as Error).message; return fail(/grupo|pessoas|total/i.test(m) ? m : "Não consegui gerar a fatura agora. Tente de novo em instantes."); }
+      const r = await createLink({ groupId: g.id, payerName: nm, cpfCnpj: doc, billing: (BILL[String(i.pagamento) as "PIX"] as BillingType) ?? "PIX", full: true }, { userId: who, name: a.isAdmin ? "Administrador (Pérola)" : "Vendedor (via Pérola)" });
+      if (!r.ok) return fail(r.message);
+      await audit({ actorId: who ?? undefined, channel: ctx.channel, action: "GRUPO_FATURA", detail: `${g.id} ${r.grossCents}` });
+      return ok(r.reused ? "Este grupo já tinha fatura com o mesmo valor." : "Fatura do grupo gerada (valor que falta pagar).", { link: r.url, valor: brl(r.grossCents), taxaDoCartaoIncluida: r.feeCents ? brl(r.feeCents) : null, linkDaLista: await groupUrl(g.token) });
     }
   }
 

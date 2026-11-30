@@ -35,7 +35,7 @@ export default async function Vendedores({ searchParams }: { searchParams: Promi
   const sum = (id: string, st: string) => sums.find((x) => x.sellerId === id && x.status === st)?._sum.amountCents ?? 0;
   const rows: SellerRow[] = sellers.map((s) => ({
     id: s.id, name: s.name, code: s.code, link: `${base}/v/${s.code}`, sale: `${base}/v/${s.code}/cadastro`, access: `${base}/vendedor/${makeSellerToken(s.id, s.linkVer)}`, phone: s.phone ?? "", email: s.email ?? "", pixKey: s.pixKey ?? "", pixKeyType: s.pixKeyType ?? "",
-    active: s.active, titleMode: s.titleMode, titleValue: s.titleValue, dailyMode: s.dailyMode, dailyValue: s.dailyValue, notes: s.notes ?? "",
+    active: s.active, canReceive: s.canReceive, titleMode: s.titleMode, titleValue: s.titleValue, dailyMode: s.dailyMode, dailyValue: s.dailyValue, notes: s.notes ?? "",
     clients: (clientCounts.find((c) => c.sellerId === s.id)?._count ?? 0) + (leadCounts.find((c) => c.sellerId === s.id)?._count ?? 0),
     pending: sum(s.id, "PENDING"), paying: sum(s.id, "PAYING"), paid: sum(s.id, "PAID"),
   }));

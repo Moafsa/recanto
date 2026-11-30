@@ -8,6 +8,7 @@ import { phoneVariants, normalizePhone } from "@/lib/phone";
 import { parseBrt, brtDate } from "@/lib/time";
 import { accrueDailyCommission } from "@/lib/sellers";
 import { getPrices, passUrl } from "@/lib/tickets";
+import { sellerOfPhone } from "@/lib/extras";
 import { unitPrice } from "@/lib/ticket-prices";
 import { makeToken } from "@/lib/portaria";
 import { sendText } from "@/lib/conextbot";
@@ -18,6 +19,7 @@ const schema = z.object({
   name: z.string().trim().max(120).optional(), phone: z.string().optional(),
   people: z.array(z.object({ name: z.string().trim().max(80).optional(), kind: z.enum(["ADULT", "CHILD"]), pool: z.boolean() })).min(1).max(60),
   corkage: z.boolean().optional(),
+  sellerId: z.string().optional(), // indicado pela portaria
   payment: z.enum(["PIX", "DINHEIRO", "CARTAO"]).default("PIX"), note: z.string().trim().max(300).optional(),
 });
 
@@ -50,9 +52,15 @@ export async function POST(req: Request) {
       await db.task.create({ data: { leadId: lead.id, text: "Oferecer título de sócio (visitou o parque)", dueAt: parseBrt(`${brtDate(new Date(Date.now() + 86400000))}T10:00`) } });
   }
   const holder = d.name || rows[0].name;
-  const pass = await db.dayPass.create({ data: { date: brtDate(new Date()), holderName: holder, phone, payment: d.payment, totalCents: total, leadId, staffId: me.id, people: { create: rows } } });
-  const entry = await db.entry.create({ data: { kind: "VISITOR", personName: d.name || "Visitante", result: "OK", reason: `${d.payment} ${brl(total)}${mix}${d.note ? ` · ${d.note}` : ""}`, method: "MANUAL", staffId: me.id, leadId, adults: count.ADULT, children: count.CHILD, valueCents: total } });
-  await accrueDailyCommission(entry.id, { leadId, phone, name: d.name || null, totalCents: total }).catch((e) => console.error("[comissao]", e));
+  // cliente que já tem vendedor continua dele (só o administrador muda); sem vínculo, vale o que a portaria indicar
+  const linked = (leadId ? (await db.lead.findUnique({ where: { id: leadId }, select: { sellerId: true } }))?.sellerId : null) ?? (await sellerOfPhone(phone));
+  const chosen = d.sellerId ? await db.seller.findFirst({ where: { id: d.sellerId, active: true }, select: { id: true } }) : null;
+  const sellerId = linked ?? chosen?.id ?? null;
+  if (!linked && sellerId && leadId) await db.lead.updateMany({ where: { id: leadId, sellerId: null }, data: { sellerId } });
+  const seller = sellerId ? await db.seller.findUnique({ where: { id: sellerId }, select: { name: true } }) : null;
+  const pass = await db.dayPass.create({ data: { date: brtDate(new Date()), holderName: holder, phone, payment: d.payment, totalCents: total, leadId, sellerId, staffId: me.id, people: { create: rows } } });
+  const entry = await db.entry.create({ data: { kind: "VISITOR", personName: d.name || "Visitante", result: "OK", reason: `${d.payment} ${brl(total)}${mix}${d.note ? ` · ${d.note}` : ""}`, method: "MANUAL", staffId: me.id, leadId, passId: pass.id, adults: count.ADULT, children: count.CHILD, valueCents: total } });
+  await accrueDailyCommission(entry.id, { exact: true, sellerId, leadId, phone, name: holder, totalCents: total }).catch((e) => console.error("[comissao]", e));
 
   // a rolha é lançada à parte: não entra no valor do ingresso nem na comissão
   const corkageCents = d.corkage ? prices.corkage : 0;
@@ -63,5 +71,5 @@ export async function POST(req: Request) {
   // Fora da janela de 24 h o WhatsApp pode não entregar: por isso a tela da portaria também mostra o QR e o botão de envio manual.
   let sent = false;
   if (wa) sent = await sendText(wa, text).then(() => true).catch((e) => { console.error("[ingresso]", e instanceof Error ? e.message : e); return false; });
-  return NextResponse.json({ ok: true, total: total + corkageCents, corkage: corkageCents, lead: !!leadId, member: isMember, token: makeToken("P", pass.id), link, sent, whatsapp: wa ? `https://wa.me/${wa}?text=${encodeURIComponent(text)}` : null, withPool, people: rows.length });
+  return NextResponse.json({ ok: true, seller: seller?.name ?? null, sellerKept: !!d.sellerId && !!linked && linked !== d.sellerId, total: total + corkageCents, corkage: corkageCents, lead: !!leadId, member: isMember, token: makeToken("P", pass.id), link, sent, whatsapp: wa ? `https://wa.me/${wa}?text=${encodeURIComponent(text)}` : null, withPool, people: rows.length });
 }

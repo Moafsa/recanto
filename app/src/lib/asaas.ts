@@ -240,31 +240,7 @@ export async function chargeRenewal(titleId: string, cpfCnpj: string, billingTyp
   return { url: p.invoiceUrl, grossCents: g.grossCents, feeCents: g.feeCents, reused: false };
 }
 
-/** Fatura única do grupo de visitação (PIX, boleto ou cartão com a taxa do cartão somada). Reaproveita a fatura se o total não mudou. */
-export async function chargeGroup(groupId: string, input: { name: string; cpfCnpj: string; billing: BillingType }) {
-  const { totals } = await import("./groups");
-  const g = await db.group.findUniqueOrThrow({ where: { id: groupId }, include: { members: true } });
-  if (g.status === "PAID") throw new Error("Este grupo já está pago.");
-  const t = totals(g, g.members), net = t.totalCents;
-  if (t.visitCents < 100) throw new Error("O grupo ainda não tem pessoas (ou o total é zero).");
-  const card = input.billing === "CREDIT_CARD";
-  const gr = card ? await cardGross(net) : { grossCents: net, feeCents: 0 };
-  if (g.asaasId && g.invoiceUrl && g.invoiceCents === gr.grossCents && g.billing === input.billing) return { url: g.invoiceUrl, grossCents: gr.grossCents, feeCents: gr.feeCents, reused: true };
-  if (g.asaasId) await deleteAsaasPayment(g.asaasId).catch(() => {}); // total/forma mudou: cancela a fatura antiga
-  const customer = await ensureCustomer({ name: input.name, cpfCnpj: input.cpfCnpj });
-  const p = await asaas<{ id: string; invoiceUrl: string }>("/payments", {
-    method: "POST",
-    body: JSON.stringify({
-      customer, billingType: input.billing, value: reais(gr.grossCents), dueDate: isoDate(addDays(new Date(), 3)),
-      description: `Visita do grupo "${g.name}"${g.visitDate ? ` em ${g.visitDate.split("-").reverse().join("/")}` : ""}: ${g.members.length ? `${g.members.length} pessoa(s)` : "valor fechado"}${t.corkageCents ? ` + taxa de rolha (${(t.corkageCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })})` : ""}${gr.feeCents ? " (inclui taxa do cartão)" : ""}`, externalReference: `GROUP:${g.id}`,
-      ...(await splitFor(net, card)),
-    }),
-  });
-  await db.group.update({ where: { id: g.id }, data: { asaasId: p.id, invoiceUrl: p.invoiceUrl, invoiceCents: gr.grossCents, billing: input.billing, status: "INVOICED" } });
-  return { url: p.invoiceUrl, grossCents: gr.grossCents, feeCents: gr.feeCents, reused: false };
-}
-
-/** Cria no Asaas a cobrança de uma fatura avulsa (no cartão soma a taxa da operadora). */
+/** Cria no Asaas uma cobrança de valor livre (avulsa ou parte de grupo); no cartão soma a taxa da operadora. */
 export async function chargeExtra(input: { name: string; cpfCnpj: string; phone?: string | null; netCents: number; description: string; billing: BillingType; ref: string }) {
   const card = input.billing === "CREDIT_CARD";
   const gr = card ? await cardGross(input.netCents) : { grossCents: input.netCents, feeCents: 0 };
@@ -273,7 +249,7 @@ export async function chargeExtra(input: { name: string; cpfCnpj: string; phone?
     method: "POST",
     body: JSON.stringify({
       customer, billingType: input.billing, value: reais(gr.grossCents), dueDate: isoDate(addDays(new Date(), 3)),
-      description: `${input.description}${gr.feeCents ? " (inclui taxa do cartão)" : ""}`, externalReference: `EXTRA:${input.ref}`,
+      description: `${input.description}${gr.feeCents ? " (inclui taxa do cartão)" : ""}`, externalReference: input.ref,
       ...(await splitFor(input.netCents, card)),
     }),
   });
@@ -284,6 +260,7 @@ export async function chargeExtra(input: { name: string; cpfCnpj: string; phone?
 export async function applyWebhook(event: string, payment: { id: string; status?: string; paymentDate?: string }) {
   const local = await db.payment.findUnique({ where: { asaasId: payment.id } });
   if (!local) {
+    const { applyGroupWebhook } = await import("./group-pay");
     await applyGroupWebhook(event, payment).catch((e) => console.error("[grupo-webhook]", e));
     const { applyExtraWebhook } = await import("./extras");
     await applyExtraWebhook(event, payment).catch((e) => console.error("[avulsa-webhook]", e));
@@ -300,20 +277,4 @@ export async function applyWebhook(event: string, payment: { id: string; status?
     data: { status, paidAt: status === "RECEIVED" ? new Date(payment.paymentDate || Date.now()) : null },
   });
   await syncTitleStatus(local.titleId);
-}
-
-/** Pagamento da fatura de um grupo: marca pago e gera a comissão de diária do vendedor (sobre o valor líquido do grupo). */
-async function applyGroupWebhook(event: string, payment: { id: string; paymentDate?: string }) {
-  const g = await db.group.findUnique({ where: { asaasId: payment.id }, include: { members: true } });
-  if (!g) return;
-  if (event === "PAYMENT_RECEIVED" || event === "PAYMENT_CONFIRMED") {
-    if (g.status === "PAID") return;
-    await db.group.update({ where: { id: g.id }, data: { status: "PAID", paidAt: new Date(payment.paymentDate || Date.now()) } });
-    const { accrueGroupCommission } = await import("./sellers");
-    await accrueGroupCommission(g.id);
-  } else if ((event === "PAYMENT_REFUNDED" || event === "PAYMENT_DELETED") && g.status !== "CANCELLED") {
-    await db.group.update({ where: { id: g.id }, data: { status: g.status === "PAID" ? "INVOICED" : g.status, paidAt: null } });
-    const { cancelGroupCommission } = await import("./sellers");
-    await cancelGroupCommission(g.id);
-  }
 }

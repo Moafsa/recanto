@@ -87,7 +87,9 @@ async function groupPerson(memberId: string): Promise<(Person & { _group: { id: 
   const g = m.group, now = new Date(), since = startOfDayBrt();
   const denied: string[] = [], warn: string[] = [];
   if (g.status === "CANCELLED") denied.push("Grupo cancelado");
-  if (g.status !== "PAID" && g.status !== "CANCELLED") warn.push("Fatura do grupo ainda não está paga");
+  const { memberNote } = await import("./group-pay");
+  const pay = await memberNote(g.id, m.id);
+  if (pay) warn.push(pay);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(now);
   if (g.visitDate && g.visitDate !== today) warn.push(`Visita do grupo marcada para ${g.visitDate.split("-").reverse().join("/")}`);
   const todayIn = m.enteredAt && m.enteredAt >= since ? m.enteredAt : null;

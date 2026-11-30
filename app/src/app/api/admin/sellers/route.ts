@@ -16,6 +16,7 @@ const schema = z.object({
   pixKey: z.string().trim().max(120).optional().or(z.literal("")),
   pixKeyType: z.enum(PIX_TYPES).optional().or(z.literal("")),
   active: z.boolean().default(true),
+  canReceive: z.boolean().default(false),
   title: rule, daily: rule,
   notes: z.string().trim().max(300).optional().or(z.literal("")),
 });
@@ -39,12 +40,12 @@ export async function POST(req: Request) {
   const pixKey = d.pixKey ? (d.pixKeyType === "CPF" || d.pixKeyType === "CNPJ" || d.pixKeyType === "PHONE" ? d.pixKey.replace(/\D/g, "") : d.pixKey) : null;
   const data = {
     name: d.name, phone: (d.phone ? normalizePhone(d.phone) : null) || d.phone?.replace(/\D/g, "") || null, email: d.email || null, pixKey, pixKeyType: d.pixKeyType || null,
-    active: d.active, titleMode: d.title.mode, titleValue: d.title.value, dailyMode: d.daily.mode, dailyValue: d.daily.value, notes: d.notes || null,
+    active: d.active, canReceive: d.canReceive, titleMode: d.title.mode, titleValue: d.title.value, dailyMode: d.daily.mode, dailyValue: d.daily.value, notes: d.notes || null,
   };
   if (d.id) {
-    const keyChanged = await db.seller.findUnique({ where: { id: d.id }, select: { pixKey: true } });
+    const keyChanged = await db.seller.findUnique({ where: { id: d.id }, select: { pixKey: true, canReceive: true } });
     await db.seller.update({ where: { id: d.id }, data });
-    await db.auditLog.create({ data: { actorId: me.id, channel: "ADMIN", action: "SELLER_UPDATE", detail: `${d.name}${keyChanged?.pixKey !== pixKey ? " (chave PIX alterada)" : ""}` } }).catch(() => {});
+    await db.auditLog.create({ data: { actorId: me.id, channel: "ADMIN", action: "SELLER_UPDATE", detail: `${d.name}${keyChanged?.pixKey !== pixKey ? " (chave PIX alterada)" : ""}${keyChanged?.canReceive !== d.canReceive ? ` (baixa de pagamento ${d.canReceive ? "LIBERADA" : "bloqueada"})` : ""}` } }).catch(() => {});
     return NextResponse.json({ ok: true });
   }
   let code = newSellerCode(d.name);

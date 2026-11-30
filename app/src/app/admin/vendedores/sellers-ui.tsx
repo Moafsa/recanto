@@ -5,7 +5,7 @@ import { Copy, Pencil, Plus, Send } from "lucide-react";
 import { brl } from "@/lib/park";
 import { Chip } from "../ui";
 
-export type SellerRow = { id: string; name: string; code: string; link: string; sale: string; access: string; phone: string; email: string; pixKey: string; pixKeyType: string; active: boolean; titleMode: string; titleValue: number; dailyMode: string; dailyValue: number; notes: string; clients: number; pending: number; paying: number; paid: number };
+export type SellerRow = { id: string; name: string; code: string; link: string; sale: string; access: string; phone: string; email: string; pixKey: string; pixKeyType: string; active: boolean; canReceive: boolean; titleMode: string; titleValue: number; dailyMode: string; dailyValue: number; notes: string; clients: number; pending: number; paying: number; paid: number };
 export type PayoutRow = { id: string; seller: string; amount: number; status: string; at: string; error: string };
 
 const label = (mode: string, v: number) => (mode === "FIXED" ? brl(v) : `${(v / 100).toLocaleString("pt-BR")}%`);
@@ -18,8 +18,8 @@ async function api(url: string, body: object) {
   return { ok: r.ok, ...(await r.json().catch(() => ({}))) } as { ok: boolean; error?: string; messages?: string[]; name?: string; users?: number; leads?: number };
 }
 
-type Draft = { id?: string; name: string; phone: string; email: string; pixKey: string; pixKeyType: string; active: boolean; tMode: string; tVal: string; dMode: string; dVal: string; notes: string };
-const blank: Draft = { name: "", phone: "", email: "", pixKey: "", pixKeyType: "CPF", active: true, tMode: "PERCENT", tVal: "10", dMode: "PERCENT", dVal: "10", notes: "" };
+type Draft = { id?: string; name: string; phone: string; email: string; pixKey: string; pixKeyType: string; active: boolean; canReceive: boolean; tMode: string; tVal: string; dMode: string; dVal: string; notes: string };
+const blank: Draft = { name: "", phone: "", email: "", pixKey: "", pixKeyType: "CPF", active: true, canReceive: false, tMode: "PERCENT", tVal: "10", dMode: "PERCENT", dVal: "10", notes: "" };
 
 function Rule({ title, mode, val, onMode, onVal }: { title: string; mode: string; val: string; onMode: (v: string) => void; onVal: (v: string) => void }) {
   return (
@@ -38,10 +38,10 @@ export function Sellers({ sellers, payouts, enabled, hour }: { sellers: SellerRo
   const [lk, setLk] = useState({ q: "", sellerId: "" });
   const flash = (ok: boolean, t: string) => setMsg({ ok, t });
 
-  const edit = (s: SellerRow) => setDraft({ id: s.id, name: s.name, phone: s.phone, email: s.email, pixKey: s.pixKey, pixKeyType: s.pixKeyType || "CPF", active: s.active, tMode: s.titleMode, tVal: toInput(s.titleMode, s.titleValue), dMode: s.dailyMode, dVal: toInput(s.dailyMode, s.dailyValue), notes: s.notes });
+  const edit = (s: SellerRow) => setDraft({ id: s.id, name: s.name, phone: s.phone, email: s.email, pixKey: s.pixKey, pixKeyType: s.pixKeyType || "CPF", active: s.active, canReceive: s.canReceive, tMode: s.titleMode, tVal: toInput(s.titleMode, s.titleValue), dMode: s.dailyMode, dVal: toInput(s.dailyMode, s.dailyValue), notes: s.notes });
   async function save(e: React.FormEvent) {
     e.preventDefault(); if (!draft) return; setBusy(true);
-    const r = await api("/api/admin/sellers", { id: draft.id, name: draft.name, phone: draft.phone, email: draft.email, pixKey: draft.pixKey, pixKeyType: draft.pixKey ? draft.pixKeyType : "", active: draft.active, title: { mode: draft.tMode, value: fromInput(draft.tMode, draft.tVal) }, daily: { mode: draft.dMode, value: fromInput(draft.dMode, draft.dVal) }, notes: draft.notes });
+    const r = await api("/api/admin/sellers", { id: draft.id, name: draft.name, phone: draft.phone, email: draft.email, pixKey: draft.pixKey, pixKeyType: draft.pixKey ? draft.pixKeyType : "", active: draft.active, canReceive: draft.canReceive, title: { mode: draft.tMode, value: fromInput(draft.tMode, draft.tVal) }, daily: { mode: draft.dMode, value: fromInput(draft.dMode, draft.dVal) }, notes: draft.notes });
     setBusy(false);
     if (!r.ok) return flash(false, r.error || "Erro ao salvar");
     setDraft(null); flash(true, "Vendedor salvo."); router.refresh();
@@ -87,7 +87,7 @@ export function Sellers({ sellers, payouts, enabled, hour }: { sellers: SellerRo
         {sellers.length === 0 && <div className="a-card a-muted p-6 text-[13px]">Nenhum vendedor ainda. Cadastre o primeiro e copie o link de afiliado dele.</div>}
         {sellers.map((s) => (
           <div key={s.id} className="a-card p-5" style={s.active ? undefined : { opacity: 0.65 }}>
-            <div className="flex items-start justify-between gap-3"><div><div className="a-title">{s.name} {!s.active && <Chip>Inativo</Chip>}</div><div className="a-faint text-xs">{s.clients} cliente(s) vinculado(s){s.pixKey ? ` · PIX ${s.pixKeyType}` : " · sem chave PIX"}</div></div>
+            <div className="flex items-start justify-between gap-3"><div><div className="a-title">{s.name} {!s.active && <Chip>Inativo</Chip>}</div><div className="a-faint text-xs">{s.clients} cliente(s) vinculado(s){s.pixKey ? ` · PIX ${s.pixKeyType}` : " · sem chave PIX"}{s.canReceive ? " · pode dar baixa em pagamento" : ""}</div></div>
               <button className="a-btn a-btn-sm" onClick={() => edit(s)}><Pencil size={13} /> Editar</button></div>
             <div className="mt-3 grid grid-cols-2 gap-3 text-[13px]"><div><div className="a-faint text-xs">Título (sobre o total, na entrada)</div><b>{label(s.titleMode, s.titleValue)}</b></div><div><div className="a-faint text-xs">Diária</div><b>{label(s.dailyMode, s.dailyValue)}</b></div></div>
             <div className="mt-3 grid grid-cols-3 gap-3 text-[13px]"><div><div className="a-faint text-xs">A pagar</div><b className="num">{brl(s.pending)}</b></div><div><div className="a-faint text-xs">Em repasse</div><b className="num">{brl(s.paying)}</b></div><div><div className="a-faint text-xs">Já pago</div><b className="num">{brl(s.paid)}</b></div></div>
@@ -133,6 +133,7 @@ export function Sellers({ sellers, payouts, enabled, hour }: { sellers: SellerRo
             </div>
             <p className="a-muted text-[12.5px]">Título: a comissão é calculada sobre o valor <b>total</b> do título e vai toda para o saldo quando a <b>entrada</b> é confirmada; renovações pagas comissionam sobre o valor da renovação. Diária: calculada sobre o total registrado na portaria. Valor fixo vale por venda.</p>
             <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={draft.active} onChange={(e) => set("active", e.target.checked)} /> Ativo (o link para de vincular novos clientes quando inativo)</label>
+            <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" className="mt-0.5" checked={draft.canReceive} onChange={(e) => set("canReceive", e.target.checked)} /><span><b>Pode dar baixa em pagamento de grupo</b><span className="a-faint block text-xs">Ligado: ele registra pela Pérola que recebeu dinheiro, maquininha ou PIX direto, e isso pode liberar a comissão dele. Desligado: ele só gera links, com baixa automática pelo Asaas.</span></span></label>
             <div className="flex justify-end gap-2"><button type="button" className="a-btn" onClick={() => setDraft(null)}>Cancelar</button><button className="a-btn a-btn-primary" disabled={busy}>Salvar</button></div>
           </form>
         </div>)}

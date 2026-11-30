@@ -24,7 +24,7 @@ export async function createExtra(i: ExtraInput) {
   if (same) return { ok: true as const, reused: true, invoice: same, commissionCents: await estimate(same.sellerId, same.valueCents) };
   const ref = randomBytes(8).toString("hex");
   const full = corkageCents && i.valueCents ? `${description} (${brl(i.valueCents)}) + taxa de rolha (${brl(corkageCents)})` : description;
-  const c = await chargeExtra({ name: i.name, cpfCnpj: i.cpfCnpj, phone, netCents: net, description: full, billing: i.billing, ref });
+  const c = await chargeExtra({ name: i.name, cpfCnpj: i.cpfCnpj, phone, netCents: net, description: full, billing: i.billing, ref: `EXTRA:${ref}` });
   const invoice = await db.extraInvoice.create({ data: { sellerId: i.sellerId, createdById: i.createdById, name: i.name.slice(0, 80), phone, description, valueCents: i.valueCents, corkageCents, date, billing: i.billing, asaasId: c.id, invoiceUrl: c.url, invoiceCents: c.grossCents } });
   return { ok: true as const, reused: false, invoice, commissionCents: await estimate(i.sellerId, i.valueCents) };
 }
@@ -85,12 +85,13 @@ export async function corkageReport(date = brtDate()) {
   const { start, end } = dayRange(date), day = { gte: start, lt: end };
   const [gate, groups, extras] = await Promise.all([
     db.corkageFee.findMany({ where: { date } }),
-    db.group.findMany({ where: { corkageCents: { gt: 0 }, status: { not: "CANCELLED" }, OR: [{ visitDate: date }, { visitDate: null, paidAt: day }, { visitDate: null, paidAt: null, createdAt: day }] } }),
+    db.group.findMany({ include: { payments: { where: { status: "PAID" } } }, where: { corkageCents: { gt: 0 }, status: { not: "CANCELLED" }, OR: [{ visitDate: date }, { visitDate: null, paidAt: day }, { visitDate: null, paidAt: null, createdAt: day }] } }),
     db.extraInvoice.findMany({ where: { corkageCents: { gt: 0 }, status: { not: "CANCELLED" }, date } }),
   ]);
   const rows: CorkageRow[] = [
     ...gate.map((g) => ({ id: g.id, source: "PORTARIA" as const, name: g.name, cents: g.cents, paid: true, how: g.payment, at: g.createdAt })),
-    ...groups.map((g) => ({ id: g.id, source: "GRUPO" as const, name: g.name, cents: g.corkageCents, paid: g.status === "PAID", how: g.billing ?? "sem fatura", at: g.paidAt ?? g.createdAt })),
+    ...groups.map((g) => ({ id: g.id, source: "GRUPO" as const, name: g.name, cents: g.corkageCents, paid: g.status === "PAID" || g.payments.reduce((s, p) => s + p.cents, 0) >= g.corkageCents, how: g.payments[0]?.method ?? "sem pagamento", // a rolha é a primeira parte quitada
+       at: g.paidAt ?? g.createdAt })),
     ...extras.map((x) => ({ id: x.id, source: "AVULSA" as const, name: x.name, cents: x.corkageCents, paid: x.status === "PAID", how: x.billing, at: x.paidAt ?? x.createdAt })),
   ].sort((a, b) => a.at.getTime() - b.at.getTime());
   const sum = (l: CorkageRow[]) => l.reduce((s, r) => s + r.cents, 0);

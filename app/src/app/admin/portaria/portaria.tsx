@@ -7,6 +7,8 @@ import QRCode from "qrcode";
 import { PARK, brl } from "@/lib/park";
 import { unitPrice, type Kind, type Pay, type TicketPrices } from "@/lib/ticket-prices";
 import { GateTabs } from "./tabs";
+import GroupDesk from "./group-desk";
+import GroupCash from "../grupos/group-cash";
 import { formatPhone } from "@/lib/phone";
 
 /** Foto da pessoa (ou iniciais se ainda não tem foto). */
@@ -57,11 +59,11 @@ export function Scanner({ onToken, onClose }: { onToken: (t: string) => void; on
   );
 }
 
-type Visitor = { name: string; phone: string; payment: Pay; note: string; corkage: boolean; people: { key: number; name: string; kind: Kind; pool: boolean }[] };
-const newVisitor = (): Visitor => ({ name: "", phone: "", payment: "PIX", note: "", corkage: false, people: [{ key: 1, name: "", kind: "ADULT", pool: true }] });
-type Sold = { total: number; corkage: number; link: string; sent: boolean; whatsapp: string | null; lead: boolean; member: boolean; withPool: number; people: number; svg: string };
+type Visitor = { name: string; phone: string; payment: Pay; note: string; corkage: boolean; sellerId: string; people: { key: number; name: string; kind: Kind; pool: boolean }[] };
+const newVisitor = (): Visitor => ({ name: "", phone: "", payment: "PIX", note: "", corkage: false, sellerId: "", people: [{ key: 1, name: "", kind: "ADULT", pool: true }] });
+type Sold = { seller: string | null; sellerKept: boolean; total: number; corkage: number; link: string; sent: boolean; whatsapp: string | null; lead: boolean; member: boolean; withPool: number; people: number; svg: string };
 
-export default function Portaria({ initialToken, prices }: { initialToken: string | null; prices: TicketPrices }) {
+export default function Portaria({ initialToken, prices, isAdmin, sellers }: { initialToken: string | null; prices: TicketPrices; isAdmin: boolean; sellers: { id: string; name: string }[] }) {
   const router = useRouter();
   const [q, setQ] = useState(""); const [hits, setHits] = useState<Hit[] | null>(null);
   const [look, setLook] = useState<Lookup | null>(null); const [lookErr, setLookErr] = useState("");
@@ -119,7 +121,7 @@ export default function Portaria({ initialToken, prices }: { initialToken: strin
   }
   async function visitor(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setVisErr(""); setSold(null);
-    const r = await post("/api/admin/portaria/visitor", { name: vis.name || undefined, phone: vis.phone || undefined, payment: vis.payment, note: vis.note || undefined, corkage: vis.corkage, people: vis.people.map((p) => ({ name: p.name || undefined, kind: p.kind, pool: p.pool })) });
+    const r = await post("/api/admin/portaria/visitor", { name: vis.name || undefined, phone: vis.phone || undefined, payment: vis.payment, note: vis.note || undefined, corkage: vis.corkage, sellerId: vis.sellerId || undefined, people: vis.people.map((p) => ({ name: p.name || undefined, kind: p.kind, pool: p.pool })) });
     setBusy(false);
     if (!r.ok) return setVisErr(r.error || "Erro");
     const svg = await QRCode.toString(r.link, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#0b1220", light: "#ffffff" } }).catch(() => "");
@@ -211,6 +213,10 @@ export default function Portaria({ initialToken, prices }: { initialToken: strin
             </section>
           )}
 
+          {head?.titleCode === "GRUPO" && <GroupCash groupId={head.titleId} focusId={head.dependentId} isAdmin={isAdmin} />}
+
+          <GroupDesk isAdmin={isAdmin} />
+
           <section className="a-card">
             <button onClick={() => setVisOpen(!visOpen)} aria-expanded={visOpen} className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left"><span className="flex items-center gap-3"><span className="grid h-9 w-9 place-items-center rounded-full" style={{ background: "var(--brand-soft)", color: "var(--brand-text)" }}><UserPlus size={17} /></span><span><span className="a-title block">Visitante (diária)</span><span className="a-muted block text-[12.5px]">Quem não é sócio: venda o ingresso e gere o QR da família.</span></span></span><span className="a-muted text-xl leading-none">{visOpen ? "−" : "+"}</span></button>
             {visOpen && (
@@ -225,6 +231,8 @@ export default function Portaria({ initialToken, prices }: { initialToken: strin
                       <button type="button" className="a-btn" onClick={() => navigator.clipboard?.writeText(sold.link)}>Copiar link</button>
                       <button type="button" className="a-btn a-btn-primary" onClick={() => setSold(null)}>Próximo visitante</button>
                     </div>
+                    {sold.seller && <p className="text-[13px] font-semibold">Vendedor desta venda: {sold.seller}</p>}
+                    {sold.sellerKept && <p className="text-[13px] font-semibold" style={{ color: "var(--warn)" }}>Este cliente já era de {sold.seller}: a venda ficou com ele. Só o administrador muda.</p>}
                     {sold.lead && <p className="a-faint text-xs">{sold.member ? "É sócio: sem tarefa de venda." : "Virou lead e já tem tarefa para oferecer o título."}</p>}
                   </div>
                 )}
@@ -248,6 +256,7 @@ export default function Portaria({ initialToken, prices }: { initialToken: strin
                 <label className="flex items-center gap-2.5 text-[13.5px]"><input type="checkbox" className="h-5 w-5 accent-[#2f7df0]" checked={vis.corkage} onChange={(e) => setVis({ ...vis, corkage: e.target.checked })} /> Vai levar bebida: taxa de rolha da família ({brl(prices.corkage)})</label>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div><label className="a-label" htmlFor="v-pg">Pagamento</label><select id="v-pg" className="a-input" value={vis.payment} onChange={(e) => setVis({ ...vis, payment: e.target.value as Pay })}><option value="PIX">PIX</option><option value="DINHEIRO">Dinheiro</option><option value="CARTAO">Cartão</option></select></div>
+                  {sellers.length > 0 && <div><label className="a-label" htmlFor="v-s">Vendedor (se alguém indicou)</label><select id="v-s" className="a-input" value={vis.sellerId} onChange={(e) => setVis({ ...vis, sellerId: e.target.value })}><option value="">Nenhum / automático</option>{sellers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>}
                   <div><label className="a-label" htmlFor="v-o">Observação</label><input id="v-o" className="a-input" value={vis.note} onChange={(e) => setVis({ ...vis, note: e.target.value })} /></div>
                 </div>
                 {new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) < PARK.openingDate && vis.people.some((p) => prices.split && p.pool) && <p className="text-[13px] font-semibold" style={{ color: "var(--warn)" }}>Atenção: as piscinas só abrem em {PARK.openingLabel}. Antes disso, venda &ldquo;Somente Parque&rdquo;.</p>}

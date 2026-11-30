@@ -5,7 +5,7 @@ import { db, promoSlots } from "./db";
 import { PARK, TITLE_PLAN, HOURS, brl } from "./park";
 import { getPrices } from "./tickets";
 import { priceText, unitPrice, type TicketPrices } from "./ticket-prices";
-import { invoiceTools, groupTools, clientTools, selfTools, delegateTools, assistantToolNames, runAssistantTool } from "./seller-assistant";
+import { payTools, invoiceTools, groupTools, clientTools, selfTools, delegateTools, assistantToolNames, runAssistantTool } from "./seller-assistant";
 import { activeNotices, pendingNotices, createNotice, endNotice, audit } from "./notices";
 import { addDependent, cardLink, contractTitle, invoiceFor, myInvoices, myOverview, myEntries, photoFromChat, removeDependent, renewTitleAction, updateDependent, updateProfile, type R } from "./actions";
 import { familyOf } from "./portaria";
@@ -153,7 +153,14 @@ const SELLER_PROMPT = `MODO VENDEDOR (a IDENTIFICAÇÃO confirma que é um vende
 - Para contratar título ou gerar fatura, colete TODOS os dados, repita plano, valor e forma de pagamento e só chame a ferramenta com confirmado=true depois de um "sim" claro dele. Nunca invente CPF, telefone ou valores.
 - Link de pagamento e link da lista: escreva sempre o link COMPLETO como a ferramenta devolveu (nunca "[link]").
 - Se ele pedir o link de acesso/login/painel (ou os links de venda), use meus_links e mande os links completos. Avise que o link logado é pessoal e que não deve ser compartilhado.`;
-const ADMIN_DELEGATE = `DELEGAR PARA VENDEDORES (só o dono): ele pode pedir para passar um cliente a um vendedor (delegar_cliente, pelo telefone) ou delegar tarefas (tarefas_abertas para listar com id, delegar_tarefas para reatribuir e/ou criar novas). Se não souber quem é o vendedor, use vendedores_listar. Repita o que vai fazer e só chame a ferramenta com confirmado=true depois do "sim". Trocar o vendedor de um cliente muda quem recebe a comissão das compras FUTURAS: avise isso. Depois, conte o resultado e os avisos da ferramenta.`;
+const ADMIN_DELEGATE = `MOVER VENDA (só o dono): "passa a diária/o grupo X para o vendedor Y" → diarias_listar ou grupo_ver para achar o id, confirme e use venda_mover.
+DELEGAR PARA VENDEDORES (só o dono): ele pode pedir para passar um cliente a um vendedor (delegar_cliente, pelo telefone) ou delegar tarefas (tarefas_abertas para listar com id, delegar_tarefas para reatribuir e/ou criar novas). Se não souber quem é o vendedor, use vendedores_listar. Repita o que vai fazer e só chame a ferramenta com confirmado=true depois do "sim". Trocar o vendedor de um cliente muda quem recebe a comissão das compras FUTURAS: avise isso. Depois, conte o resultado e os avisos da ferramenta.`;
+const PAY_RULES = `PAGAMENTO DE GRUPO EM PARTES (vendedor e administrador; não é aviso)
+- Cada grupo tem uma conta (grupo_conta). Várias pessoas podem pagar partes, informando ou não quem está coberto.
+- "Fulano pagou R$ X em dinheiro/maquininha/PIX no parque" → grupo_receber_balcao. O vendedor só pode se o administrador tiver liberado; se a ferramenta recusar, ofereça link ou pagamento na portaria, sem insistir. Só registre dinheiro que a pessoa AFIRMA já ter recebido; nunca registre promessa, agendamento ou comprovante que um cliente mandou. Pergunte quem pagou e a forma, repita tudo e peça o "sim".
+- "Manda um link de R$ X para fulano" → grupo_link_parte (precisa do CPF/CNPJ de quem paga). Para cobrar tudo o que falta → grupo_gerar_fatura.
+- Se a ferramenta recusar por passar do saldo, mostre o saldo; não insista com outro valor sem a pessoa pedir.
+- Estorno de lançamento e encerrar grupo com pagamento parcial: só o administrador, no painel (Grupos de visitação). A comissão do grupo sai quando ele é quitado ou encerrado.`;
 const INVOICE_RULES = `VALOR FECHADO, TAXA DE ROLHA E FATURA AVULSA (vendedor e administrador; são ORDENS DE COBRANÇA, nunca avisos: não use criar_aviso para isto)
 - "Esse grupo fechou por R$ X" → grupo_valor_fechado (crie o grupo antes se ainda não existir). O valor é o da visita, sem a rolha.
 - Taxa de rolha: uma por família ou grupo. No grupo use grupo_rolha. Em fatura avulsa use incluir_rolha=true. NUNCA some a rolha dentro do valor nem a escreva só na descrição: ela é contada à parte (relatório do dia, sem comissão).
@@ -223,7 +230,7 @@ const adminTools: ToolDef[] = [
   { name: "encerrar_aviso", description: "Encerra um aviso antes do prazo. Use o id exato de listar_avisos (chame-a antes). Exige confirmação.", schema: S({ aviso_id: str(), confirmado: CONF }, ["aviso_id", "confirmado"]) },
   { name: "resumo_do_dia", description: "Resumo de contatos, leads, fechamentos e pendências do dia.", schema: S({ data: str("AAAA-MM-DD; vazio = hoje") }) },
 ];
-const toolsFor = (a: Actor) => (a.depId ? [baseTools[1], ...depTools] : a.isAdmin ? [...adminTools, ...delegateTools, ...groupTools, ...invoiceTools, ...clientTools, ...(a.canAct ? memberTools : [])] : a.sellerId ? [baseTools[1], ...selfTools, ...groupTools, ...invoiceTools, ...clientTools] : [...baseTools, ...(a.canAct ? memberTools : [])]);
+const toolsFor = (a: Actor) => (a.depId ? [baseTools[1], ...depTools] : a.isAdmin ? [...adminTools, ...delegateTools, ...groupTools, ...payTools, ...invoiceTools, ...clientTools, ...(a.canAct ? memberTools : [])] : a.sellerId ? [baseTools[1], ...selfTools, ...groupTools, ...payTools, ...invoiceTools, ...clientTools] : [...baseTools, ...(a.canAct ? memberTools : [])]);
 
 async function identity(channel: Channel, actor: Actor, phone?: string | null) {
   if (actor.sellerId && !actor.isAdmin) {
@@ -263,12 +270,12 @@ async function buildSystem(channel: Channel, actor: Actor, phone: string | null 
   const asSeller = !!actor.sellerId && !actor.isAdmin;
   const prices = await getPrices();
   const parts = asSeller
-    ? [SELLER_HEAD, knowledgeBase(prices), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, MEDIA_RULES, await identity(channel, actor, phone), SELLER_PROMPT, GROUP_RULES, INVOICE_RULES]
+    ? [SELLER_HEAD, knowledgeBase(prices), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, MEDIA_RULES, await identity(channel, actor, phone), SELLER_PROMPT, GROUP_RULES, INVOICE_RULES, PAY_RULES]
     : actor.isAdmin
     ? [ADMIN_HEAD, knowledgeBase(prices), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, MEDIA_RULES, await identity(channel, actor, phone), ADMIN_PROMPT]
     : [knowledge(slotsLeft, prices), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, NO_FAKE, MEDIA_RULES, PRIVACY, await identity(channel, actor, phone)];
   if (actor.canAct && !asSeller) parts.splice(actor.isAdmin ? parts.length - 1 : 8, 0, ACTIONS);
-  if (actor.isAdmin) parts.push(GROUP_RULES, INVOICE_RULES, ADMIN_DELEGATE);
+  if (actor.isAdmin) parts.push(GROUP_RULES, INVOICE_RULES, PAY_RULES, ADMIN_DELEGATE);
   if (actor.depId) {
     const d = await db.dependent.findUnique({ where: { id: actor.depId }, select: { titleId: true } });
     const me = d ? (await familyOf(d.titleId)).find((p) => p.dependentId === actor.depId) : null;

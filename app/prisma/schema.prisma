@@ -281,6 +281,8 @@ model Entry {
   method      String   @default("MANUAL")
   staffId     String?
   leadId      String?
+  passId      String?  // venda de diária / diferença de piscina de um ingresso
+  groupId     String?  // diferença de piscina de integrante de grupo
   adults      Int?
   children    Int?
   valueCents  Int?     // diária ou diferença da piscina: total cobrado (base da comissão do vendedor)
@@ -345,6 +347,7 @@ model Seller {
   dailyMode  String   @default("PERCENT")
   dailyValue Int      @default(0)
   notes      String?
+  canReceive Boolean  @default(false) // administrador liberou: pode dar baixa em pagamento de grupo recebido no parque
   linkVer    Int      @default(0) // versão do link de acesso do vendedor (trocar invalida o anterior e as sessões abertas por ele)
   userId     String?  @unique // conta (role SELLER) usada para entrar no admin com o link logado
   user       User?    @relation("SellerUser", fields: [userId], references: [id])
@@ -415,8 +418,11 @@ model Group {
   invoiceCents  Int?     // valor da fatura (inclui taxa do cartão, se houver)
   paidAt        DateTime?
   createdAt     DateTime @default(now())
+  closedAt      DateTime? // encerrado pelo administrador com pagamento parcial (status CLOSED)
+  closedNote    String?
 
-  members GroupMember[]
+  members  GroupMember[]
+  payments GroupPayment[]
 
   @@index([sellerId])
 }
@@ -434,6 +440,7 @@ model GroupMember {
   poolAt      DateTime? // última entrada na piscina
   upgradedAt  DateTime? // pagou a diferença para usar a piscina (grupo sem piscina)
   upgradeCents Int?
+  paymentId   String?   // pagamento (ou link) que cobre esta pessoa
   createdAt   DateTime @default(now())
 
   @@index([groupId])
@@ -448,6 +455,7 @@ model DayPass {
   payment    String
   totalCents Int
   leadId     String?
+  sellerId   String?  // vendedor desta venda (vinculado ao cliente, indicado na portaria ou movido pelo administrador)
   staffId    String?
   createdAt  DateTime @default(now())
 
@@ -508,4 +516,31 @@ model CorkageFee {
   createdAt DateTime @default(now())
 
   @@index([date])
+}
+
+// Lançamento na conta do grupo. method: "LINK" (Asaas) | "DINHEIRO" | "DEBITO" | "CREDITO" | "PIX_DIRETO"
+// status: "PENDING" (link em aberto) | "PAID" | "CANCELLED" | "REVERSED" (estorno de balcão). `full` = cobrança do saldo inteiro.
+// `cents` abate a conta do grupo; `chargedCents` é o valor do link (no cartão inclui a taxa).
+model GroupPayment {
+  id            String    @id @default(cuid())
+  groupId       String
+  group         Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  cents         Int
+  method        String
+  status        String    @default("PENDING")
+  full          Boolean   @default(false)
+  payerName     String
+  billing       String?
+  asaasId       String?   @unique
+  invoiceUrl    String?
+  chargedCents  Int?
+  recordedById  String?
+  recordedName  String
+  paidAt        DateTime?
+  cancelledById String?
+  cancelledAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([groupId])
+  @@index([status, paidAt])
 }

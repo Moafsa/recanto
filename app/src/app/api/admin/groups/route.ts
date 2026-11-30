@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
-import { addMembers, newGroup, setGroupDeal } from "@/lib/groups";
+import { addMembers, newGroup, setGroupDeal, LOCKED, lockedMsg } from "@/lib/groups";
+import { cancelGroup, dropFullInvoice, refreshGroup } from "@/lib/group-pay";
 
 // Gestão de grupos de visitação no painel. Valores só ADMIN; lista e cadastro também STAFF.
 const money = z.number().min(0).max(100000);
@@ -24,24 +25,26 @@ export async function POST(req: Request) {
   if (d.action === "create") { const g = await newGroup({ name: d.name, visitDate: d.visitDate, note: d.note, pool: d.pool, createdById: me.id }); return NextResponse.json({ ok: true, id: g.id }); }
   const g = await db.group.findUnique({ where: { id: d.id } });
   if (!g) return NextResponse.json({ error: "Grupo não encontrado" }, { status: 404 });
-  const reopen = g.status === "INVOICED" ? { status: "OPEN" } : {};
   if (d.action === "update") await db.group.update({ where: { id: g.id }, data: { name: d.name, visitDate: d.visitDate && /^\d{4}-\d{2}-\d{2}$/.test(d.visitDate) ? d.visitDate : null, note: d.note || null } });
   else if (d.action === "prices") {
     if (me.role !== "ADMIN") return NextResponse.json({ error: "Só administrador altera valores" }, { status: 403 });
-    if (g.status === "PAID") return NextResponse.json({ error: "Grupo já pago" }, { status: 400 });
+    if (LOCKED.includes(g.status)) return NextResponse.json({ error: lockedMsg(g.status) }, { status: 400 });
+    if (!(await dropFullInvoice(g.id))) return NextResponse.json({ error: "Não consegui cancelar a cobrança em aberto no Asaas. Nada foi alterado." }, { status: 502 });
     const deal = await setGroupDeal(g.id, { fixedCents: d.fixed === null ? null : Math.round(d.fixed * 100), corkage: d.corkage });
     if (!deal.ok) return NextResponse.json({ error: deal.message }, { status: 400 });
-    await db.group.update({ where: { id: g.id }, data: { adultCents: Math.round(d.adult * 100), childCents: Math.round(d.child * 100), discountCents: Math.round(d.discount * 100), ...(deal.changed ? {} : reopen) } });
+    await db.group.update({ where: { id: g.id }, data: { adultCents: Math.round(d.adult * 100), childCents: Math.round(d.child * 100), discountCents: Math.round(d.discount * 100) } });
+    await refreshGroup(g.id);
   } else if (d.action === "add") {
     const r = await addMembers(g.id, [{ nome: d.name, telefone: d.phone, tipo: d.child ? "CRIANCA" : "ADULTO" }]);
     if (!r.ok) return NextResponse.json({ error: r.message }, { status: 400 });
   } else if (d.action === "remove") {
-    if (g.status === "PAID" && me.role !== "ADMIN") return NextResponse.json({ error: "Grupo pago: só administrador" }, { status: 403 });
+    if (LOCKED.includes(g.status) && me.role !== "ADMIN") return NextResponse.json({ error: lockedMsg(g.status) }, { status: 403 });
+    if (await db.groupMember.findFirst({ where: { id: d.memberId, groupId: g.id, paymentId: { not: null } } })) return NextResponse.json({ error: "Esta pessoa tem pagamento ou link lançado: cancele o link ou estorne antes." }, { status: 400 });
     await db.groupMember.deleteMany({ where: { id: d.memberId, groupId: g.id } });
-    if (g.status === "INVOICED" && g.fixedCents == null) await db.group.update({ where: { id: g.id }, data: { status: "OPEN" } });
+    await refreshGroup(g.id);
   } else if (d.action === "cancel") {
-    if (g.status === "PAID") return NextResponse.json({ error: "Grupo já pago: estorne a fatura antes" }, { status: 400 });
-    await db.group.update({ where: { id: g.id }, data: { status: "CANCELLED" } });
+    const r = await cancelGroup(g.id);
+    if (!r.ok) return NextResponse.json({ error: r.message }, { status: 400 });
   }
   return NextResponse.json({ ok: true });
 }

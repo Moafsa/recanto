@@ -59,7 +59,8 @@ export async function poolView(token: string): Promise<PoolView | null> {
     if (!m) return null;
     const g = m.group, has = g.pool || !!m.upgradedAt;
     const blocked = g.status === "CANCELLED" ? "Grupo cancelado" : null;
-    const warnings = [...openingWarning(), ...(g.status !== "PAID" && !blocked ? ["Fatura do grupo ainda não está paga"] : []), ...(g.visitDate && g.visitDate !== today() ? [`Visita do grupo marcada para ${dm(g.visitDate)}`] : [])];
+    const pay = await (await import("./group-pay")).memberNote(g.id, m.id);
+    const warnings = [...openingWarning(), ...(pay && !blocked ? [pay] : []), ...(g.visitDate && g.visitDate !== today() ? [`Visita do grupo marcada para ${dm(g.visitDate)}`] : [])];
     return {
       token, kind: "GROUP", title: m.name, subtitle: `Grupo ${g.name}`, blocked, warnings, focusId: m.id,
       people: [{ id: m.id, name: m.name, detail: `${m.kind === "CHILD" ? "Criança" : "Adulto"} · ${has ? (g.pool ? "grupo com piscina" : "pagou a diferença") : "grupo sem piscina"}`, pool: !blocked && has, reason: blocked ?? (has ? null : "Ingresso do grupo não inclui piscina"), poolAt: todayOnly(m.poolAt)?.toISOString() ?? null, upgrade: !blocked && !has ? diff(prices, m.kind as Kind, m.kind === "CHILD" ? g.childCents : g.adultCents) : null, photo: null }],
@@ -103,10 +104,10 @@ export async function upgradePool(token: string, ids: string[], payment: Pay, st
   }
   if (!names.length) return { ok: false as const, error: "Ninguém selecionado precisa pagar a diferença" };
   const { brl } = await import("./park");
-  const entry = await db.entry.create({ data: { kind: "UPGRADE", personName: names.join(", ").slice(0, 200), relation: `Piscina: diferença · ${v.kind === "PASS" ? v.title : v.subtitle}`, result: "OK", reason: `${payment} ${brl(total)}`, method: "QR", staffId, valueCents: total } });
+  const entry = await db.entry.create({ data: { kind: "UPGRADE", personName: names.join(", ").slice(0, 200), relation: `Piscina: diferença · ${v.kind === "PASS" ? v.title : v.subtitle}`, result: "OK", reason: `${payment} ${brl(total)}`, method: "QR", staffId, valueCents: total, passId: v.kind === "PASS" ? t.id : null, groupId: v.kind === "GROUP" ? (await db.groupMember.findUnique({ where: { id: t.id }, select: { groupId: true } }))?.groupId : null } });
   const { accrueDailyCommission } = await import("./sellers");
   const pass = v.kind === "PASS" ? await db.dayPass.findUnique({ where: { id: t.id } }) : null;
   const group = v.kind === "GROUP" ? (await db.groupMember.findUnique({ where: { id: t.id }, include: { group: true } }))?.group : null;
-  await accrueDailyCommission(entry.id, { sellerId: group?.sellerId ?? null, leadId: pass?.leadId ?? null, phone: pass?.phone ?? null, name: pass?.holderName ?? (group ? `Grupo ${group.name}` : null), totalCents: total }).catch((e) => console.error("[comissao]", e));
+  await accrueDailyCommission(entry.id, { exact: true, sellerId: group?.sellerId ?? pass?.sellerId ?? null, leadId: null, phone: null, name: pass?.holderName ?? (group ? `Grupo ${group.name}` : null), totalCents: total }).catch((e) => console.error("[comissao]", e));
   return { ok: true as const, total, count: names.length };
 }

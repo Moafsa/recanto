@@ -3,7 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bot, Columns3, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Plug, ScanLine, Search, Settings, Users, Wallet, X, UserRound, MessagesSquare, Handshake, UsersRound, Wine } from "lucide-react";
+import { Bot, Columns3, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Plug, ScanLine, Search, Settings, Users, Wallet, X, UserRound, MessagesSquare, Handshake, UsersRound, Wine, Banknote, Ticket } from "lucide-react";
 import { Avatar, cx } from "./ui";
 
 type Item = { href: string; label: string; icon: React.ComponentType<{ size?: number; strokeWidth?: number }>; adminOnly?: boolean; seller?: boolean; badge?: "inbox" | "tasks" };
@@ -19,6 +19,8 @@ const GROUPS: { title?: string; items: Item[] }[] = [
     { href: "/admin/socios", label: "Sócios e títulos", icon: Users },
     { href: "/admin/cobrancas", label: "Cobranças", icon: Wallet },
     { href: "/admin/grupos", label: "Grupos de visitação", icon: UsersRound },
+    { href: "/admin/diarias", label: "Diárias", icon: Ticket, adminOnly: true },
+    { href: "/admin/caixa", label: "Caixa do dia", icon: Banknote },
     { href: "/admin/rolhas", label: "Taxas de rolha", icon: Wine },
     { href: "/admin/vendedores", label: "Vendedores", icon: Handshake, adminOnly: true },
   ] },

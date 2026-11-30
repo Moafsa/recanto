@@ -3,6 +3,7 @@ import { db, promoSlots } from "./db";
 import { brl, PARK } from "./park";
 import { brtDate, dayRange, fmtBrt } from "./time";
 import { corkageReport } from "./extras";
+import { openGroups } from "./group-pay";
 import { getConfig } from "./config";
 import { renderEmail, sendMail, smtpConfigured } from "./mail";
 import { conextbotConfigured, sendText } from "./conextbot";
@@ -33,8 +34,10 @@ export async function reportStats(date = brtDate()) {
   const by = (rows: { channel: string }[]) => ({ SITE: rows.filter((r) => r.channel === "SITE").length, WHATSAPP: rows.filter((r) => r.channel === "WHATSAPP").length, PAINEL: rows.filter((r) => r.channel === "PAINEL").length });
   const openBy = Object.fromEntries(leadsOpen.map((g) => [g.status, g._count])) as Record<string, number>;
   const rolha = await corkageReport(date);
+  const late = (await openGroups(date)).filter((g) => g.overdue);
   return {
     date,
+    gruposPendentes: { quantidade: late.length, saldo: brl(late.reduce((s, g) => s + g.balanceCents, 0)), nomes: late.slice(0, 5).map((g) => g.name).join(", ") },
     rolhas: { quantidade: rolha.count, recebido: brl(rolha.receivedCents), aReceber: brl(rolha.pendingCents) },
     conversas: { total: active.length, ...by(active) },
     novosContatos: { total: created.length, ...by(created) },
@@ -65,6 +68,7 @@ export function reportText(s: Stats) {
     `🎫 *Títulos:* ${s.titulos.ativos} ativos · ${s.titulos.emAtraso} em atraso · vagas do lote promocional: ${s.titulos.vagasPromo}`,
     `💰 *Recebido hoje:* ${s.financeiro.recebidoHoje} (${s.financeiro.pagamentosHoje} pagamento(s)) · *Vencido no total:* ${s.financeiro.vencidoTotal} (${s.financeiro.parcelasVencidas} parcela(s))`,
     `🍾 *Taxas de rolha do dia:* ${s.rolhas.quantidade} · recebido ${s.rolhas.recebido} · a receber ${s.rolhas.aReceber}`,
+    ...(s.gruposPendentes.quantidade ? [`⚠️ *Grupos com saldo após a visita:* ${s.gruposPendentes.quantidade} (${s.gruposPendentes.saldo}): ${s.gruposPendentes.nomes}`] : []),
   ].join("\n");
 }
 
@@ -78,7 +82,7 @@ ${grid(card("Fechou hoje", String(s.fechadosHoje.titulosAtivados), `título(s) a
 ${grid(card("Aguardando entrada", String(s.titulos.aguardandoEntrada), "títulos reservados sem pagamento"), card("Encaminhados ao Leo", String(s.escaladosParaLeo), "hoje"))}
 ${grid(card("Recebido hoje", s.financeiro.recebidoHoje, `${s.financeiro.pagamentosHoje} pagamento(s)`), card("Vencido no total", s.financeiro.vencidoTotal, `${s.financeiro.parcelasVencidas} parcela(s)`))}
 <p style="margin:18px 0 0;font-size:14px;color:#6b7f92">Títulos ativos: <b>${s.titulos.ativos}</b> · em atraso: <b>${s.titulos.emAtraso}</b> · vagas do lote promocional: <b>${s.titulos.vagasPromo}</b></p>
-<p style="margin:8px 0 0;font-size:14px;color:#6b7f92">Taxas de rolha do dia: <b>${s.rolhas.quantidade}</b> · recebido <b>${s.rolhas.recebido}</b> · a receber <b>${s.rolhas.aReceber}</b></p>`;
+<p style="margin:8px 0 0;font-size:14px;color:#6b7f92">Taxas de rolha do dia: <b>${s.rolhas.quantidade}</b> · recebido <b>${s.rolhas.recebido}</b> · a receber <b>${s.rolhas.aReceber}</b></p>${s.gruposPendentes.quantidade ? `\n<p style="margin:8px 0 0;font-size:14px;color:#a15c00">Grupos com saldo após a visita: <b>${s.gruposPendentes.quantidade}</b> (${s.gruposPendentes.saldo}). Veja em Grupos de visitação.</p>` : ""}`;
   return renderEmail({ title: `Resumo do dia · ${dm(s.date)}`, preheader: `${s.conversas.total} conversas, ${s.fechadosHoje.titulosAtivados} título(s) fechado(s), ${s.emAberto.total} em aberto.`, body });
 }
 

@@ -28,7 +28,7 @@ export function GroupTools({ id, name, visitDate, note, adult, child, discount, 
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const num = (s: string) => Number(s.replace(",", ".")) || 0;
   const run = async (body: object, okMsg: string) => { const r = await api(body); setMsg({ ok: r.ok, t: r.ok ? okMsg : r.error || "Erro" }); if (r.ok) router.refresh(); return r.ok; };
-  const locked = status === "PAID" || status === "CANCELLED";
+  const locked = status === "PAID" || status === "CANCELLED" || status === "CLOSED";
   return (
     <div className="grid gap-4 print:hidden">
       {msg && <div role="status" className="a-card px-4 py-3 text-[13px]" style={{ color: msg.ok ? "var(--ok)" : "var(--bad)" }}>{msg.t}</div>}
