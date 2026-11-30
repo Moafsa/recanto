@@ -153,9 +153,10 @@ export async function payoutSeller(sellerId: string): Promise<{ ok: boolean; mes
       method: "POST",
       body: JSON.stringify({ value: total / 100, pixAddressKey: seller.pixKey, pixAddressKeyType: seller.pixKeyType, operationType: "PIX", description: `Comissão Recanto da Lagoa ${brtDate()}`, externalReference: payout.id }),
     });
-    await db.payout.update({ where: { id: payout.id }, data: { status: "SENT", asaasId: r.id ?? null } });
-    await db.commission.updateMany({ where: { payoutId: payout.id }, data: { status: "PAID" } });
-    return { ok: true, message: `${seller.name}: PIX de ${brl(total)} enviado${r.status ? ` (${r.status})` : ""}`, amountCents: total };
+    // criar a transferência NÃO é pagar: ela pode ficar aguardando autorização/saldo. Só vira "pago" quando o Asaas confirmar (DONE).
+    await db.payout.update({ where: { id: payout.id }, data: { status: "AWAITING", asaasId: r.id ?? null } });
+    const final = r.status ? await settlePayout(payout.id, r.status) : "AWAITING";
+    return { ok: final !== "FAILED", message: final === "SENT" ? `${seller.name}: PIX de ${brl(total)} pago` : final === "FAILED" ? `${seller.name}: o Asaas não concluiu o PIX (${r.status})` : `${seller.name}: PIX de ${brl(total)} criado no Asaas, AINDA NÃO PAGO. Se o Asaas pedir autorização (código), confirme lá.`, amountCents: total };
   } catch (e) {
     const msg = String((e as Error).message || e).slice(0, 500);
     const definite = /^Asaas 4\d\d/.test(msg); // recusa clara do Asaas (chave inválida, saldo, etc.): nada foi enviado
@@ -166,6 +167,30 @@ export async function payoutSeller(sellerId: string): Promise<{ ok: boolean; mes
     }
     await db.payout.update({ where: { id: payout.id }, data: { status: "UNKNOWN", error: msg } });
     return { ok: false, message: `${seller.name}: sem resposta do Asaas. Confira lá antes de reenviar (repasse ${payout.id.slice(-6)})` };
+  }
+}
+
+/** Aplica a situação informada pelo Asaas a um repasse em aberto: DONE = pago; FAILED/CANCELLED = não saiu (volta a pagar); o resto = aguardando. */
+export async function settlePayout(payoutId: string, asaasStatus: string): Promise<"SENT" | "FAILED" | "AWAITING"> {
+  if (asaasStatus === "DONE") {
+    await db.commission.updateMany({ where: { payoutId, status: "PAYING" }, data: { status: "PAID" } });
+    await db.payout.update({ where: { id: payoutId }, data: { status: "SENT", error: null } });
+    return "SENT";
+  }
+  if (asaasStatus === "FAILED" || asaasStatus === "CANCELLED") {
+    await db.commission.updateMany({ where: { payoutId }, data: { status: "PENDING", payoutId: null } });
+    await db.payout.update({ where: { id: payoutId }, data: { status: "FAILED", error: asaasStatus === "CANCELLED" ? "Cancelado no Asaas (as comissões voltaram a pagar)" : "O Asaas não concluiu a transferência (as comissões voltaram a pagar)" } });
+    return "FAILED";
+  }
+  return "AWAITING";
+}
+
+/** Consulta no Asaas os repasses aguardando (não depende do webhook). Só leitura no Asaas. */
+export async function syncPayouts() {
+  const open = await db.payout.findMany({ where: { status: "AWAITING", asaasId: { not: null } }, take: 30 });
+  for (const p of open) {
+    const t = await asaas<{ status?: string }>(`/transfers/${p.asaasId}`).catch((e) => { console.warn("[repasse-sync]", p.id, String((e as Error).message).slice(0, 200)); return null; });
+    if (t?.status) await settlePayout(p.id, t.status);
   }
 }
 
@@ -187,11 +212,12 @@ export async function resolvePayout(payoutId: string, sent: boolean) {
 
 /** Webhook de transferência do Asaas: falhou/cancelou depois de aceita → comissões voltam a pendente. */
 export async function applyTransferWebhook(event: string, transfer: { id?: string; externalReference?: string }) {
-  if (!/TRANSFER_(FAILED|CANCELLED)/.test(event)) return;
+  const st = event === "TRANSFER_DONE" ? "DONE" : event === "TRANSFER_FAILED" ? "FAILED" : event === "TRANSFER_CANCELLED" ? "CANCELLED" : null;
+  if (!st) return;
   const p = await db.payout.findFirst({ where: { OR: [transfer.id ? { asaasId: transfer.id } : { id: "§" }, transfer.externalReference ? { id: transfer.externalReference } : { id: "§" }] } });
   if (!p || p.status === "FAILED") return;
-  await db.commission.updateMany({ where: { payoutId: p.id }, data: { status: "PENDING", payoutId: null } });
-  await db.payout.update({ where: { id: p.id }, data: { status: "FAILED", error: `Asaas: ${event}` } });
+  if (st !== "DONE") await db.commission.updateMany({ where: { payoutId: p.id, status: "PAID" }, data: { status: "PAYING" } }); // falhou depois de marcado pago
+  await settlePayout(p.id, st);
 }
 
 /** Chamado pelo agendador a cada minuto: uma vez por dia, depois do horário configurado e só se o repasse automático estiver ligado. */

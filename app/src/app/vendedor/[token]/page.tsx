@@ -26,7 +26,7 @@ export default async function VendedorPage({ params }: { params: Promise<{ token
   const [sums, commissions, payouts, users, leads, appUrl] = await Promise.all([
     db.commission.groupBy({ by: ["status"], where: { sellerId: seller.id }, _sum: { amountCents: true } }),
     db.commission.findMany({ where: { sellerId: seller.id }, orderBy: { createdAt: "desc" }, take: 60 }),
-    db.payout.findMany({ where: { sellerId: seller.id, status: { in: ["SENT", "UNKNOWN", "PROCESSING"] } }, orderBy: { createdAt: "desc" }, take: 15 }),
+    db.payout.findMany({ where: { sellerId: seller.id, status: { in: ["SENT", "AWAITING", "UNKNOWN", "PROCESSING"] } }, orderBy: { createdAt: "desc" }, take: 15 }),
     db.user.count({ where: { sellerId: seller.id } }), db.lead.count({ where: { sellerId: seller.id } }), getConfig("APP_URL"),
   ]);
   const sum = (st: string) => sums.find((x) => x.status === st)?._sum.amountCents ?? 0;
@@ -55,8 +55,8 @@ export default async function VendedorPage({ params }: { params: Promise<{ token
       <div className="a-card overflow-x-auto">{commissions.length === 0 ? <p className="a-muted p-5 text-[13px]">Nada ainda. Divulgue seu link!</p> : (
         <table className="w-full text-[13px]"><tbody>{commissions.map((c) => (
           <tr key={c.id} className="border-t first:border-t-0" style={{ borderColor: "var(--line)" }}><td className="p-3 whitespace-nowrap">{fmtBrt(c.createdAt)}</td><td className="p-3">{short(c.clientName)}</td><td className="p-3">{KIND[c.kind] ?? c.kind}</td><td className="num p-3 text-right font-bold">{brl(c.amountCents)}</td><td className="p-3"><Chip tone={ST[c.status]?.[1]}>{ST[c.status]?.[0] ?? c.status}</Chip></td></tr>))}</tbody></table>)}</div>
-      {payouts.length > 0 && (<><h2 className="a-h mb-3 mt-8">PIX recebidos</h2><div className="a-card overflow-x-auto"><table className="w-full text-[13px]"><tbody>{payouts.map((p) => (
-        <tr key={p.id} className="border-t first:border-t-0" style={{ borderColor: "var(--line)" }}><td className="p-3">{fmtBrt(p.createdAt, true)}</td><td className="num p-3 font-bold">{brl(p.amountCents)}</td><td className="p-3 a-muted">{p.status === "SENT" ? "Enviado" : "Em conferência"}</td></tr>))}</tbody></table></div></>)}
+      {payouts.length > 0 && (<><h2 className="a-h mb-3 mt-8">Repasses por PIX</h2><div className="a-card overflow-x-auto"><table className="w-full text-[13px]"><tbody>{payouts.map((p) => (
+        <tr key={p.id} className="border-t first:border-t-0" style={{ borderColor: "var(--line)" }}><td className="p-3">{fmtBrt(p.createdAt, true)}</td><td className="num p-3 font-bold">{brl(p.amountCents)}</td><td className="p-3 a-muted">{p.status === "SENT" ? "Pago" : p.status === "AWAITING" ? "Aguardando confirmação (ainda não pago)" : "Em conferência"}</td></tr>))}</tbody></table></div></>)}
     </>
   );
 }

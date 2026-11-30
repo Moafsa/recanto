@@ -11,7 +11,7 @@ export type PayoutRow = { id: string; seller: string; amount: number; status: st
 const label = (mode: string, v: number) => (mode === "FIXED" ? brl(v) : `${(v / 100).toLocaleString("pt-BR")}%`);
 const toInput = (mode: string, v: number) => (mode === "FIXED" ? (v / 100).toFixed(2).replace(".", ",") : String(v / 100).replace(".", ","));
 const fromInput = (mode: string, s: string) => Math.round((Number(s.replace(/\./g, "").replace(",", ".")) || 0) * 100) * (mode === "FIXED" ? 1 : 1);
-const PAY_ST: Record<string, [string, "ok" | "warn" | "bad" | undefined]> = { PROCESSING: ["Processando", "warn"], SENT: ["Enviado", "ok"], FAILED: ["Falhou", "bad"], UNKNOWN: ["Sem resposta: conferir no Asaas", "bad"] };
+const PAY_ST: Record<string, [string, "ok" | "warn" | "bad" | undefined]> = { PROCESSING: ["Processando", "warn"], SENT: ["Pago", "ok"], AWAITING: ["Aguardando o Asaas (ainda não pago)", "warn"], FAILED: ["Falhou", "bad"], UNKNOWN: ["Sem resposta: conferir no Asaas", "bad"] };
 
 async function api(url: string, body: object) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
