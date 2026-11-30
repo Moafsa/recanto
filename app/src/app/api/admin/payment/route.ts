@@ -32,9 +32,9 @@ export async function POST(req: Request) {
   }
 
   const data =
-    b.data.action === "RECEIVE" ? { status: "RECEIVED", paidAt: new Date() } :
-    b.data.action === "CANCEL" ? { status: "CANCELLED", paidAt: null } :
-    { status: p.dueDate < new Date() ? "OVERDUE" : "PENDING", paidAt: null };
+    b.data.action === "RECEIVE" ? { status: "RECEIVED", paidAt: new Date(), outsideAt: p.status === "RECEIVED" ? p.outsideAt : new Date() } :
+    b.data.action === "CANCEL" ? { status: "CANCELLED", paidAt: null, outsideAt: null } :
+    { status: p.dueDate < new Date() ? "OVERDUE" : "PENDING", paidAt: null, outsideAt: null };
   await db.payment.update({ where: { id: p.id }, data });
   await syncTitleStatus(p.titleId);
   return NextResponse.json({ ok: true, note });

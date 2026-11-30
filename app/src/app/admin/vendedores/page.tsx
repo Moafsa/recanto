@@ -9,6 +9,8 @@ import { PERIODS, STAGES, emptyStat, periodStart, sellerStats } from "@/lib/sell
 import Link from "next/link";
 import { Chip, Empty, PageHeader } from "../ui";
 import { Sellers, type SellerRow, type PayoutRow } from "./sellers-ui";
+import { PlatformCard } from "./platform-card";
+import { platformAccount, platformSettings, splitPercent, syncPlatformFees } from "@/lib/platform";
 
 export const dynamic = "force-dynamic";
 const SHORT: Record<string, string> = { CONTACTED: "Contato", NEGOTIATING: "Negoc.", NEW: "Novos", WON: "Fech.", LOST: "Perd." };
@@ -23,14 +25,20 @@ export default async function Vendedores({ searchParams }: { searchParams: Promi
   const per = PERIODS.some(([k]) => k === sp.p) ? sp.p! : "mes";
   const stats = await sellerStats(periodStart(per));
   const [sellers, sums, clientCounts, leadCounts, commissions, payouts, enabled, hour, appUrl] = await Promise.all([
-    db.seller.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }] }),
+    db.seller.findMany({ where: { isPlatform: false }, orderBy: [{ active: "desc" }, { name: "asc" }] }),
     db.commission.groupBy({ by: ["sellerId", "status"], _sum: { amountCents: true } }),
     db.user.groupBy({ by: ["sellerId"], where: { sellerId: { not: null } }, _count: true }),
     db.lead.groupBy({ by: ["sellerId"], where: { sellerId: { not: null } }, _count: true }),
-    db.commission.findMany({ orderBy: { createdAt: "desc" }, take: 80, include: { seller: { select: { name: true } } } }),
+    db.commission.findMany({ where: { seller: { isPlatform: false } }, orderBy: { createdAt: "desc" }, take: 80, include: { seller: { select: { name: true } } } }),
     db.payout.findMany({ orderBy: { createdAt: "desc" }, take: 30, include: { seller: { select: { name: true } } } }),
     payoutEnabled(), payoutHour(), getConfig("APP_URL"),
   ]);
+  await syncPlatformFees().catch((e) => console.error("[plataforma]", e));
+  const acc = await platformAccount(), cfg = await platformSettings();
+  const platItems = acc ? await db.commission.findMany({ where: { sellerId: acc.id }, orderBy: { createdAt: "desc" }, take: 30 }) : [];
+  const platSum = acc ? await db.commission.groupBy({ by: ["status"], where: { sellerId: acc.id }, _sum: { amountCents: true } }) : [];
+  const ps = (st: string) => platSum.find((x) => x.status === st)?._sum.amountCents ?? 0;
+  const platform = { id: acc?.id ?? null, percent: await splitPercent(), enabled: cfg.enabled, outside: cfg.outside, pixKey: acc?.pixKey ?? "", pixKeyType: acc?.pixKeyType ?? "", pending: ps("PENDING"), paying: ps("PAYING"), paid: ps("PAID"), items: platItems.map((c) => ({ id: c.id, at: fmtBrt(c.createdAt), label: c.clientName ?? "—", base: c.baseCents, amount: c.amountCents, status: c.status })) };
   const base = (appUrl || "https://recantodalagoa.com.br").replace(/\/$/, "");
   const sum = (id: string, st: string) => sums.find((x) => x.sellerId === id && x.status === st)?._sum.amountCents ?? 0;
   const rows: SellerRow[] = sellers.map((s) => ({
@@ -40,7 +48,7 @@ export default async function Vendedores({ searchParams }: { searchParams: Promi
     pending: sum(s.id, "PENDING"), paying: sum(s.id, "PAYING"), paid: sum(s.id, "PAID"),
   }));
   const pend = rows.reduce((a, r) => a + r.pending, 0);
-  const pays: PayoutRow[] = payouts.map((p) => ({ id: p.id, seller: p.seller.name, amount: p.amountCents, status: p.status, at: fmtBrt(p.createdAt, true), error: p.error ?? "" }));
+  const pays: PayoutRow[] = payouts.map((p) => ({ id: p.id, seller: p.seller.name, amount: p.amountCents, status: p.status, at: p.manual && p.paidAt ? fmtBrt(p.paidAt) : fmtBrt(p.createdAt, true), manual: p.manual, error: p.error ?? "" }));
   return (
     <>
       <PageHeader title="Vendedores" sub="Link de afiliado, comissão sobre títulos e diárias e repasse diário por PIX." />
@@ -62,6 +70,7 @@ export default async function Vendedores({ searchParams }: { searchParams: Promi
                 <td className="num px-2 py-3 text-right">{brl(st.titlesBase + st.renewalsBase + st.dailiesBase)}</td><td className="num px-2 py-3 text-right font-bold">{brl(st.commission)}</td></tr>); })}</tbody></table>)}
       </div>
       <Sellers sellers={rows} payouts={pays} enabled={enabled} hour={hour} />
+      <PlatformCard p={platform} />
       <h2 className="a-h mb-3 mt-10">Comissões recentes</h2>
       <div className="a-card overflow-hidden">
         {commissions.length === 0 ? <Empty icon={<Handshake size={20} />} title="Nenhuma comissão ainda" hint="Aparecem quando um cliente de um vendedor paga a entrada do título, uma renovação ou uma diária." /> : (

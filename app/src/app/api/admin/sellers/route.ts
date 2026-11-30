@@ -42,6 +42,7 @@ export async function POST(req: Request) {
     name: d.name, phone: (d.phone ? normalizePhone(d.phone) : null) || d.phone?.replace(/\D/g, "") || null, email: d.email || null, pixKey, pixKeyType: d.pixKeyType || null,
     active: d.active, canReceive: d.canReceive, titleMode: d.title.mode, titleValue: d.title.value, dailyMode: d.daily.mode, dailyValue: d.daily.value, notes: d.notes || null,
   };
+  if (d.id && (await db.seller.findFirst({ where: { id: d.id, isPlatform: true } }))) return NextResponse.json({ error: "A conta da plataforma é ajustada no quadro próprio" }, { status: 400 });
   if (d.id) {
     const keyChanged = await db.seller.findUnique({ where: { id: d.id }, select: { pixKey: true, canReceive: true } });
     await db.seller.update({ where: { id: d.id }, data });

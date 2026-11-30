@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   const b = schema.safeParse(await req.json().catch(() => ({})));
   if (!b.success) return NextResponse.json({ error: "Informe o telefone ou e-mail do cliente" }, { status: 400 });
   const { q, sellerId } = b.data;
-  if (sellerId && !(await db.seller.findUnique({ where: { id: sellerId } }))) return NextResponse.json({ error: "Vendedor não encontrado" }, { status: 404 });
+  if (sellerId && !(await db.seller.findFirst({ where: { id: sellerId, isPlatform: false } }))) return NextResponse.json({ error: "Vendedor não encontrado" }, { status: 404 });
   const digits = q.replace(/\D/g, "");
   const isMail = q.includes("@");
   const phones = !isMail && digits.length >= 8 ? phoneVariants(digits) : [];

@@ -4,9 +4,10 @@ import { useRouter } from "next/navigation";
 import { Copy, Pencil, Plus, Send } from "lucide-react";
 import { brl } from "@/lib/park";
 import { Chip } from "../ui";
+import { PayOutside, UndoOutside } from "./outside";
 
 export type SellerRow = { id: string; name: string; code: string; link: string; sale: string; access: string; phone: string; email: string; pixKey: string; pixKeyType: string; active: boolean; canReceive: boolean; titleMode: string; titleValue: number; dailyMode: string; dailyValue: number; notes: string; clients: number; pending: number; paying: number; paid: number };
-export type PayoutRow = { id: string; seller: string; amount: number; status: string; at: string; error: string };
+export type PayoutRow = { manual: boolean; id: string; seller: string; amount: number; status: string; at: string; error: string };
 
 const label = (mode: string, v: number) => (mode === "FIXED" ? brl(v) : `${(v / 100).toLocaleString("pt-BR")}%`);
 const toInput = (mode: string, v: number) => (mode === "FIXED" ? (v / 100).toFixed(2).replace(".", ",") : String(v / 100).replace(".", ","));
@@ -99,7 +100,8 @@ export function Sellers({ sellers, payouts, enabled, hour }: { sellers: SellerRo
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button className="a-btn a-btn-sm" title="Link com o painel pessoal do vendedor (sem senha)" onClick={() => { navigator.clipboard?.writeText(s.access); flash(true, `Link de acesso de ${s.name} copiado. Quem tem o link vê o saldo e as comissões dele.`); }}><Copy size={13} /> Painel do vendedor</button>
               <button className="a-btn a-btn-sm" title="Invalida o link de acesso atual e gera outro" onClick={() => renew(s)}>Trocar</button>
-              <button className="a-btn a-btn-sm" disabled={busy || s.pending < 1 || !s.pixKey} onClick={() => pay(s.id, s.name, s.pending)}><Send size={13} /> Pagar {s.pending > 0 ? brl(s.pending) : ""}</button></div>
+              <button className="a-btn a-btn-sm" disabled={busy || s.pending < 1 || !s.pixKey} onClick={() => pay(s.id, s.name, s.pending)}><Send size={13} /> Pagar {s.pending > 0 ? brl(s.pending) : ""}</button>
+              <PayOutside sellerId={s.id} name={s.name} disabled={s.pending < 1} /></div>
           </div>))}
       </div>
 
@@ -114,8 +116,8 @@ export function Sellers({ sellers, payouts, enabled, hour }: { sellers: SellerRo
         <div className="a-card overflow-x-auto">{payouts.length === 0 ? <p className="a-muted p-5 text-[13px]">Nenhum repasse ainda.</p> : (
           <table className="w-full text-[13px]"><tbody>{payouts.map((p) => (
             <tr key={p.id} className="border-t first:border-t-0" style={{ borderColor: "var(--line)" }}><td className="p-3 whitespace-nowrap">{p.at}</td><td className="p-3">{p.seller}</td><td className="num p-3 font-bold">{brl(p.amount)}</td>
-              <td className="p-3"><Chip tone={PAY_ST[p.status]?.[1]} title={p.error}>{PAY_ST[p.status]?.[0] ?? p.status}</Chip>{p.error && (p.status !== "SENT" || p.error.startsWith("Pago por fora")) && <span className="a-faint ml-2 text-xs">{p.error.slice(0, 90)}</span>}</td>
-              <td className="p-3 text-right">{p.status === "UNKNOWN" && <><button className="a-btn a-btn-sm" onClick={() => resolve(p.id, true)}>Foi enviado</button> <button className="a-btn a-btn-sm" onClick={() => resolve(p.id, false)}>Não foi enviado</button></>}</td></tr>))}</tbody></table>)}</div></div>
+              <td className="p-3"><Chip tone={p.manual && p.status === "FAILED" ? undefined : PAY_ST[p.status]?.[1]} title={p.error}>{p.manual && p.status === "FAILED" ? "Desfeito" : PAY_ST[p.status]?.[0] ?? p.status}</Chip>{p.error && (p.status !== "SENT" || p.error.startsWith("Pago por fora")) && <span className="a-faint ml-2 text-xs">{p.error.slice(0, 90)}</span>}</td>
+              <td className="p-3 text-right">{p.manual && p.status === "SENT" && <UndoOutside payoutId={p.id} />}{p.status === "UNKNOWN" && <><button className="a-btn a-btn-sm" onClick={() => resolve(p.id, true)}>Foi enviado</button> <button className="a-btn a-btn-sm" onClick={() => resolve(p.id, false)}>Não foi enviado</button></>}</td></tr>))}</tbody></table>)}</div></div>
 
       {draft && (
         <div className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-black/60 p-4" onClick={() => setDraft(null)}>

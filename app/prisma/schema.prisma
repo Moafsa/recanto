@@ -161,6 +161,7 @@ model Payment {
   billingType String   @default("PIX")
   retryCount  Int      @default(0) // novas tentativas de débito do PIX Automático já pedidas
   retriedOn   String?
+  outsideAt   DateTime? // baixa manual: dinheiro recebido fora do Asaas (sem split)
   invoiceUrl  String?
   paidAt      DateTime?
   createdAt   DateTime @default(now())
@@ -350,6 +351,7 @@ model Seller {
   dailyMode  String   @default("PERCENT")
   dailyValue Int      @default(0)
   notes      String?
+  isPlatform Boolean  @default(false) // conta da taxa da plataforma (não é vendedor)
   canReceive Boolean  @default(false) // administrador liberou: pode dar baixa em pagamento de grupo recebido no parque
   linkVer    Int      @default(0) // versão do link de acesso do vendedor (trocar invalida o anterior e as sessões abertas por ele)
   userId     String?  @unique // conta (role SELLER) usada para entrar no admin com o link logado
@@ -385,6 +387,8 @@ model Commission {
 
 // status: "PROCESSING" | "SENT" (enviado ao Asaas) | "FAILED" (comissões voltaram a pendente) | "UNKNOWN" (sem resposta: conferir no Asaas antes de reenviar)
 model Payout {
+  manual      Boolean  @default(false) // registrado como pago por fora (nada enviado pelo sistema)
+  paidAt      DateTime? // data informada do pagamento por fora
   id          String   @id @default(cuid())
   sellerId    String
   seller      Seller   @relation(fields: [sellerId], references: [id])

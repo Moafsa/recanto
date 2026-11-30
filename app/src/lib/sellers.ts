@@ -143,6 +143,7 @@ export async function payoutSeller(sellerId: string): Promise<{ ok: boolean; mes
   if (!seller) return { ok: false, message: "Vendedor não encontrado" };
   if (!seller.pixKey || !seller.pixKeyType) return { ok: false, message: `${seller.name}: sem chave PIX cadastrada` };
   if (!(await getConfig("ASAAS_API_KEY"))) return { ok: false, message: "Chave do Asaas não configurada (Admin → Integrações)" };
+  if (seller.isPlatform) await (await import("./platform")).syncPlatformFees(); // não paga taxa de algo que foi estornado
   const pending = await db.commission.findMany({ where: { sellerId, status: "PENDING" } });
   const total = pending.reduce((a, c) => a + c.amountCents, 0);
   if (total < 1) return { ok: true, message: `${seller.name}: nada a pagar`, amountCents: 0 };
@@ -159,7 +160,7 @@ export async function payoutSeller(sellerId: string): Promise<{ ok: boolean; mes
   try {
     const r = await asaas<{ id?: string; status?: string }>("/transfers", {
       method: "POST",
-      body: JSON.stringify({ value: total / 100, pixAddressKey: seller.pixKey, pixAddressKeyType: seller.pixKeyType, operationType: "PIX", description: `Comissão Recanto da Lagoa ${brtDate()}`, externalReference: payout.id }),
+      body: JSON.stringify({ value: total / 100, pixAddressKey: seller.pixKey, pixAddressKeyType: seller.pixKeyType, operationType: "PIX", description: `${seller.isPlatform ? "Taxa da plataforma" : "Comissão"} Recanto da Lagoa ${brtDate()}`, externalReference: payout.id }),
     });
     // criar a transferência NÃO é pagar: ela pode ficar aguardando autorização/saldo. Só vira "pago" quando o Asaas confirmar (DONE).
     await db.payout.update({ where: { id: payout.id }, data: { status: "AWAITING", asaasId: r.id ?? null } });
@@ -217,6 +218,7 @@ export async function syncPayouts() {
 }
 
 export async function payoutAll() {
+  await (await import("./platform")).syncPlatformFees().catch((e) => console.error("[plataforma]", e));
   const ids = await db.commission.groupBy({ by: ["sellerId"], where: { status: "PENDING" } });
   const out: string[] = [];
   for (const { sellerId } of ids) out.push((await payoutSeller(sellerId)).message);
