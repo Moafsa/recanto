@@ -16,7 +16,7 @@ const schema = z.object({
   installments: z.union([z.literal(3), z.literal(6), z.literal(12)]),
   lot: z.enum(["PROMO", "NORMAL"]).optional(),
   chargeMode: z.enum(["ASAAS", "MANUAL"]).default("MANUAL"),
-  billingType: z.enum(["PIX", "BOLETO", "CREDIT_CARD"]).default("PIX"),
+  billingType: z.enum(["PIX", "PIX_AUTOMATICO", "BOLETO", "CREDIT_CARD"]).default("PIX"),
   leadId: z.string().optional(),
   notes: z.string().optional(),
   dependents: z.array(z.object({ name: z.string().min(2), relation: z.enum(["SPOUSE", "CHILD", "FATHER", "MOTHER", "IN_LAW"]), birthDate: z.string(), cpf: z.string() })).default([]),

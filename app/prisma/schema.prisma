@@ -126,6 +126,7 @@ model Title {
 
   dependents   Dependent[]
   payments     Payment[]
+  pixAuthorizations PixAuthorization[]
   acceptances  ContractAcceptance[]
   entries      Entry[]
 }
@@ -158,6 +159,8 @@ model Payment {
   dueDate     DateTime
   status      String   @default("PENDING")
   billingType String   @default("PIX")
+  retryCount  Int      @default(0) // novas tentativas de débito do PIX Automático já pedidas
+  retriedOn   String?
   invoiceUrl  String?
   paidAt      DateTime?
   createdAt   DateTime @default(now())
@@ -543,4 +546,29 @@ model GroupPayment {
 
   @@index([groupId])
   @@index([status, paidAt])
+}
+
+// Autorização de PIX Automático de um título. status (Asaas): CREATED | ACTIVE | CANCELLED | REFUSED | EXPIRED; "FINISHED" = tudo pago.
+// `fallbackAt` = as cobranças restantes já viraram PIX comum. `token` abre a página pública do QR.
+model PixAuthorization {
+  id               String    @id @default(cuid())
+  token            String    @unique
+  titleId          String
+  title            Title     @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  asaasId          String    @unique
+  customerId       String
+  status           String    @default("CREATED")
+  reason           String?
+  entryCents       Int
+  installmentCents Int
+  payload          String
+  qrImage          String?
+  conciliationId   String?
+  qrExpiresAt      DateTime
+  activatedAt      DateTime?
+  fallbackAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@index([titleId])
+  @@index([customerId])
 }

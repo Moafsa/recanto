@@ -4,14 +4,20 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { chargeTitle } from "@/lib/asaas";
 import { createTitle } from "@/lib/titles";
+import { pixAutoEnabled } from "@/lib/pix-auto";
 import { depInputError, cpfValid } from "@/lib/rules";
+
+// O que as telas de contratação podem oferecer.
+export async function GET() {
+  return NextResponse.json({ pixAuto: await pixAutoEnabled() });
+}
 
 // Sócio logado contrata o título: cria Title PENDING e gera cobranças no Asaas.
 const schema = z.object({
   installments: z.union([z.literal(3), z.literal(6), z.literal(12)]),
   cpf: z.string().transform((s) => s.replace(/\D/g, "")).refine((s) => s.length === 11 || s.length === 14, "CPF/CNPJ inválido"),
   name: z.string().min(3),
-  billingType: z.enum(["PIX", "BOLETO", "CREDIT_CARD"]).default("PIX"),
+  billingType: z.enum(["PIX", "PIX_AUTOMATICO", "BOLETO", "CREDIT_CARD"]).default("PIX"),
   dependents: z.array(z.object({
     name: z.string().min(2),
     relation: z.enum(["SPOUSE", "CHILD", "FATHER", "MOTHER", "IN_LAW"]),

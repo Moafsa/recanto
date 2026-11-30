@@ -3,7 +3,7 @@
 // e só enxergam/alteram registros desse usuário.
 import { db } from "./db";
 import { brl } from "./park";
-import { chargeTitle, chargeRenewal, chargeExisting, renewalPriceCents, type BillingType } from "./asaas";
+import { chargeTitle, chargeRenewal, chargeExisting, renewalPriceCents, type BillingType, type TitleBilling } from "./asaas";
 import { personalLink, photoRule, LOCK_MSG, savePhoto, sniffImage } from "./photo";
 import { familyOf } from "./portaria";
 import { fetchMedia, sendImage } from "./conextbot";
@@ -67,7 +67,7 @@ export async function myOverview(userId: string): Promise<R> {
           return { id: d.id, nome: d.name, parentesco: relation[d.relation] ?? d.relation, idade: st.age, cpf: maskCpf(d.cpf),
             situacao: st.blocked ? `BLOQUEADO(A): filho(a) com mais de ${CHILD_MAX_AGE} anos` : st.soon && st.turnsBlockedOn ? `completa ${CHILD_MAX_AGE + 1} anos em ${fmtBrt(st.turnsBlockedOn)} e perde o acesso` : st.missing ? "falta data de nascimento" : "com acesso" };
         }),
-        cobrancas: t.payments.map((p) => ({ id: p.id, descricao: p.kind === "ENTRY" ? "Entrada" : p.kind === "RENEWAL" ? `Renovação ${p.number}` : `Parcela ${p.number} de ${t.installments}`, valor: brl(p.valueCents + p.feeCents), vencimento: fmtBrt(p.dueDate), situacao: payStatus[p.status] ?? p.status, link: p.status === "PENDING" || p.status === "OVERDUE" ? p.invoiceUrl : null })),
+        cobrancas: t.payments.map((p) => ({ id: p.id, descricao: p.kind === "ENTRY" ? "Entrada" : p.kind === "RENEWAL" ? `Renovação ${p.number}` : `Parcela ${p.number} de ${t.installments}`, valor: brl(p.valueCents + p.feeCents), vencimento: fmtBrt(p.dueDate), situacao: payStatus[p.status] ?? p.status, link: p.status === "PENDING" || p.status === "OVERDUE" ? p.invoiceUrl : null, ...(p.billingType === "PIX_AUTOMATICO" && p.kind === "INSTALLMENT" && p.status === "PENDING" ? { observacao: "PIX Automático: o banco debita na data (se a autorização estiver ativa); não precisa gerar fatura" } : {}) })),
       })),
     },
   };
@@ -187,7 +187,7 @@ export async function myInvoices(userId: string, includePaid = false): Promise<R
   return { ok: true, message: rows.length ? "ok" : "Nenhuma cobrança em aberto. Tudo em dia! 🎉", data: rows };
 }
 
-export async function contractTitle(who: Who, input: { installments: number; name: string; cpf: string; dependents?: DepIn[]; billing?: BillingType }): Promise<R> {
+export async function contractTitle(who: Who, input: { installments: number; name: string; cpf: string; dependents?: DepIn[]; billing?: TitleBilling }): Promise<R> {
   if (![3, 6, 12].includes(input.installments)) return fail("Escolha 3, 6 ou 12 parcelas.");
   if (input.name.trim().length < 3) return fail("Informe o nome completo do titular.");
   if (!cpfValid(input.cpf)) return fail("CPF do titular inválido.");
@@ -212,8 +212,9 @@ export async function contractTitle(who: Who, input: { installments: number; nam
   await db.user.update({ where: { id: who.userId }, data: { name: input.name.trim(), cpf } });
   const title = await createTitle({ holderId: who.userId, installments: input.installments as 3 | 6 | 12, dependents: deps });
   try {
-    const billing: BillingType = input.billing === "BOLETO" || input.billing === "CREDIT_CARD" ? input.billing : "PIX";
-    const ch = await chargeTitle(title.id, cpf, billing);
+    const asked: TitleBilling = input.billing === "BOLETO" || input.billing === "CREDIT_CARD" || input.billing === "PIX_AUTOMATICO" ? input.billing : "PIX";
+    const ch = await chargeTitle(title.id, cpf, asked);
+    const billing: TitleBilling = asked === "PIX_AUTOMATICO" && !ch.auto ? "PIX" : asked;
     // o lead desse telefone virou cliente: sai do funil de venda (e dos follow-ups)
     const holder = await db.user.findUnique({ where: { id: who.userId }, select: { phone: true } });
     if (holder?.phone) {
@@ -224,7 +225,7 @@ export async function contractTitle(who: Who, input: { installments: number; nam
     await audit({ actorId: who.userId, channel: who.channel, action: "TITULO_CONTRATADO", detail: `Título ${title.code ?? title.number} (${title.lot}), ${input.installments}x, ${deps.length} dependente(s), pagamento ${billing}` });
     return { ok: true, message: "Título reservado! Falta pagar a entrada para ativar.", data: {
       codigo: title.code ?? title.number, lote: title.lot === "PROMO" ? "promocional" : "normal",
-      formaDePagamento: billing === "CREDIT_CARD" ? "cartão de crédito (o cliente digita o cartão no link seguro)" : billing === "BOLETO" ? "boleto" : "PIX",
+      formaDePagamento: billing === "PIX_AUTOMATICO" ? "PIX Automático: no link, o cliente paga a entrada pelo QR (vale 24 h) e autoriza no banco o débito das parcelas. O automático só vale depois que o banco confirmar" : asked === "PIX_AUTOMATICO" ? "PIX comum (o PIX Automático não ficou disponível: avise o cliente)" : billing === "CREDIT_CARD" ? "cartão de crédito (o cliente digita o cartão no link seguro)" : billing === "BOLETO" ? "boleto" : "PIX",
       entrada: brl(ch.entryGrossCents), vencimentoEntrada: "2 dias", linkPagamentoEntrada: entryUrl,
       parcelas: `${title.installments}x de ${brl(ch.installmentGrossCents)}, 1ª em 30 dias${billing === "CREDIT_CARD" ? "; cada parcela tem o seu próprio link de cartão" : ""}`,
       ...(billing === "CREDIT_CARD" ? { taxaDoCartaoSomadaPorCobranca: `${brl(ch.entryFeeCents)} na entrada e ${brl(ch.installmentFeeCents)} em cada parcela` } : {}),

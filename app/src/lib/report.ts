@@ -63,7 +63,7 @@ export function reportText(s: Stats) {
     `🧲 *Leads novos:* ${s.leadsNovos}`,
     `✅ *Fechou hoje:* ${s.fechadosHoje.titulosAtivados} título(s) ativado(s) · ${s.fechadosHoje.leadsFechados} lead(s) marcado(s) como fechado`,
     `⏳ *Falta fechar:* ${s.emAberto.total} lead(s) em aberto (${s.emAberto.novos} novos, ${s.emAberto.contatados} contatados, ${s.emAberto.negociando} em negociação) · ${s.titulos.aguardandoEntrada} título(s) aguardando entrada`,
-    `🙋 *Encaminhados ao Leo hoje:* ${s.escaladosParaLeo}`,
+    `🙋 *Encaminhados para atendimento hoje:* ${s.escaladosParaLeo}`,
     "",
     `🎫 *Títulos:* ${s.titulos.ativos} ativos · ${s.titulos.emAtraso} em atraso · vagas do lote promocional: ${s.titulos.vagasPromo}`,
     `💰 *Recebido hoje:* ${s.financeiro.recebidoHoje} (${s.financeiro.pagamentosHoje} pagamento(s)) · *Vencido no total:* ${s.financeiro.vencidoTotal} (${s.financeiro.parcelasVencidas} parcela(s))`,
@@ -79,7 +79,7 @@ export async function reportEmail(s: Stats) {
   const body = `<p>Aqui está o movimento de hoje no ${PARK.name}.</p>
 ${grid(card("Conversas hoje", String(s.conversas.total), `${s.conversas.WHATSAPP} WhatsApp · ${s.conversas.SITE} site · ${s.conversas.PAINEL} painel`), card("Leads novos", String(s.leadsNovos), `${s.novosContatos.total} contato(s) novo(s)`))}
 ${grid(card("Fechou hoje", String(s.fechadosHoje.titulosAtivados), `título(s) ativado(s) · ${s.fechadosHoje.leadsFechados} lead(s) fechado(s)`), card("Falta fechar", String(s.emAberto.total), `${s.emAberto.novos} novos · ${s.emAberto.contatados} contatados · ${s.emAberto.negociando} negociando`))}
-${grid(card("Aguardando entrada", String(s.titulos.aguardandoEntrada), "títulos reservados sem pagamento"), card("Encaminhados ao Leo", String(s.escaladosParaLeo), "hoje"))}
+${grid(card("Aguardando entrada", String(s.titulos.aguardandoEntrada), "títulos reservados sem pagamento"), card("Para atendimento", String(s.escaladosParaLeo), "hoje"))}
 ${grid(card("Recebido hoje", s.financeiro.recebidoHoje, `${s.financeiro.pagamentosHoje} pagamento(s)`), card("Vencido no total", s.financeiro.vencidoTotal, `${s.financeiro.parcelasVencidas} parcela(s)`))}
 <p style="margin:18px 0 0;font-size:14px;color:#6b7f92">Títulos ativos: <b>${s.titulos.ativos}</b> · em atraso: <b>${s.titulos.emAtraso}</b> · vagas do lote promocional: <b>${s.titulos.vagasPromo}</b></p>
 <p style="margin:8px 0 0;font-size:14px;color:#6b7f92">Taxas de rolha do dia: <b>${s.rolhas.quantidade}</b> · recebido <b>${s.rolhas.recebido}</b> · a receber <b>${s.rolhas.aReceber}</b></p>${s.gruposPendentes.quantidade ? `\n<p style="margin:8px 0 0;font-size:14px;color:#a15c00">Grupos com saldo após a visita: <b>${s.gruposPendentes.quantidade}</b> (${s.gruposPendentes.saldo}). Veja em Grupos de visitação.</p>` : ""}`;

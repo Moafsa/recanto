@@ -293,8 +293,8 @@ const faqsOf = (prices: TicketPrices): [string, string][] => [
   ["Como funciona o pagamento do título?", `Entrada de ${brl(TITLE_PLAN.entryCents)} e saldo negociável: 3x de R$ 500, 6x de R$ 280 ou 12x de R$ 180. Você recebe as cobranças por PIX ou boleto.`],
   ["Até quando vale o valor promocional?", `${brl(TITLE_PLAN.promoCents)} vale apenas para as ${TITLE_PLAN.promoLimit} primeiras famílias. Depois, o título passa a ${brl(TITLE_PLAN.normalCents)}.`],
   ["Posso levar bebida?", `Pode, com taxa de rolha de ${brl(prices.corkage)} por família ou grupo, aplicada apenas a quem levar as próprias bebidas.`],
-  ["O camping é aberto a todos?", "O uso regular é exclusivo para sócios (R$ 20 por pessoa/dia). Grupos como empresas, igrejas, associações e escoteiros podem locar, com envio prévio da lista de participantes — fale com o Leo."],
-  ["Como faço orçamento do salão de festas?", `O salão comporta até 120 pessoas sentadas. Os valores são sob orçamento com o ${PARK.leo.name}: ${PARK.leo.display}.`],
+  ["O camping é aberto a todos?", "O uso regular é exclusivo para sócios (R$ 20 por pessoa/dia). Grupos como empresas, igrejas, associações e escoteiros podem locar, com envio prévio da lista de participantes. Fale com a Chaiane: (54) 99687-0742."],
+  ["Como faço orçamento do salão de festas?", `O salão comporta até 120 pessoas sentadas. Os valores são sob orçamento com a ${PARK.events.name}: ${PARK.events.display}.`],
 ];
 export function FAQ({ prices }: { prices: TicketPrices }) {
   const faqs = faqsOf(prices);

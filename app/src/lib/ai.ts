@@ -4,6 +4,7 @@ import { getConfig } from "./config";
 import { db, promoSlots } from "./db";
 import { PARK, TITLE_PLAN, HOURS, brl } from "./park";
 import { getPrices } from "./tickets";
+import { pixAutoEnabled } from "./pix-auto";
 import { priceText, unitPrice, type TicketPrices } from "./ticket-prices";
 import { payTools, invoiceTools, groupTools, clientTools, selfTools, delegateTools, assistantToolNames, runAssistantTool } from "./seller-assistant";
 import { activeNotices, pendingNotices, createNotice, endNotice, audit } from "./notices";
@@ -92,9 +93,9 @@ function knowledgeBase(prices: TicketPrices) {
    Pagamento: entrada de ${brl(TITLE_PLAN.entryCents)} + saldo em parcelas de VALOR FIXO (tabela fechada, nunca recalcule): ${plans}. O valor promocional de ${brl(TITLE_PLAN.promoCents)} corresponde ao plano de 3x; os planos em 6x e 12x têm parcelas fixas e, por isso, TOTAL maior (veja acima). Se o cliente comparar com ${brl(TITLE_PLAN.promoCents)}, explique isso com naturalidade e NUNCA divida o saldo para inventar outra parcela. Formas de pagamento (pelo Asaas): PIX, boleto ou cartão de crédito; pergunte qual o cliente prefere, SEM falar de taxa (veja a regra do cartão); no cartão, o cliente digita os dados no link seguro da fatura (nunca peça número de cartão pela conversa).
 3. Diárias (não sócios): ${priceText(prices)}. Taxa de rolha ${brl(prices.corkage)} por família ou grupo (só se levar bebidas).
 4. Funcionamento: o parque JÁ ESTÁ ABERTO para visitação, camping e churrasqueiras; as PISCINAS só abrem em ${PARK.openingLabel} (não prometa piscina antes disso). ${HOURS.days}. Acesso ${HOURS.access}. Piscinas ${HOURS.pools}.
-5. Estrutura: quiosques para churrasco (locação R$ 50 a R$ 100); pedalinhos R$ 20 por 20 min (máx. 2 adultos e 1 criança); salão de festas até 120 pessoas sentadas (churrasqueira, fogão, geladeira e pia) — valores sob orçamento com o ${PARK.leo.name}.
-   Camping: uso regular exclusivo para sócios, R$ 20 por pessoa/dia. Para grupos (empresas, associações, igrejas, escoteiros): R$ 20 por pessoa/dia, exige lista prévia de identificação — alinhar com o ${PARK.leo.name}.
-6. Contatos: WhatsApp geral do parque ${PARK.contact.display} (dúvidas gerais, atendimento, falar com o parque). O ${PARK.leo.name} (${PARK.leo.display}) atende SOMENTE orçamento de salão de festas / camping para grupos e casos que você escalar para humano: não passe o número do ${PARK.leo.name} para outros assuntos.
+5. Estrutura: quiosques para churrasco (locação R$ 50 a R$ 100); pedalinhos R$ 20 por 20 min (máx. 2 adultos e 1 criança); salão de festas até 120 pessoas sentadas (churrasqueira, fogão, geladeira e pia) — valores sob orçamento com a ${PARK.events.name}.
+   Camping: uso regular exclusivo para sócios, R$ 20 por pessoa/dia. Para grupos (empresas, associações, igrejas, escoteiros): R$ 20 por pessoa/dia, exige lista prévia de identificação — alinhar com a ${PARK.events.name}.
+6. Contatos: WhatsApp geral do parque ${PARK.contact.display} (dúvidas gerais, atendimento, falar com o parque). Orçamento de salão de festas e de camping para grupos é com a ${PARK.events.name} (${PARK.events.display}). O ${PARK.leo.name} (${PARK.leo.display}) atende SOMENTE os outros casos que você escalar para humano (cancelamento, negociação, dúvida fora da base). Não passe esses dois números para outros assuntos.
 7. Devolução de valores (contrato): o titular tem 7 dias corridos após contratar para desistir; o valor só é devolvido se nem o titular nem os beneficiários tiverem usado o parque nesse prazo. Passados os 7 dias, em nenhuma hipótese há devolução. Se o cliente pedir cancelamento ou reembolso, explique isso com cordialidade e use escalar_para_leo (a decisão é humana); nunca prometa devolução.
 8. Conduta: ambiente estritamente familiar. Falta de postura: uma advertência; na segunda ocorrência a administração aciona a Guarda Civil Municipal para retirada imediata.`;
 }
@@ -125,7 +126,8 @@ REGRAS DE ATENDIMENTO
 - Responda SOMENTE com base na base de conhecimento, nos avisos vigentes e nos dados da pessoa. Nunca invente preços, datas ou regras.
 - Mensagens curtas (estilo WhatsApp), no máximo 1–2 emojis, uma pergunta por vez.
 - Se for a primeira mensagem, diga que é a assistente virtual do parque.
-- Orçamento de locação (salão de festas, camping para grupos) ou qualquer dúvida/negociação fora da base: use a ferramenta escalar_para_leo e informe o contato do ${PARK.leo.name}: ${PARK.leo.display} (WhatsApp).
+- Orçamento de locação (salão de festas, camping para grupos): use escalar_para_leo com orcamento_salao_camping=true e informe o contato da ${PARK.events.name}: ${PARK.events.display} (WhatsApp).
+- Qualquer outra dúvida ou negociação fora da base: use escalar_para_leo (orcamento_salao_camping=false) e informe o contato do ${PARK.leo.name}: ${PARK.leo.display} (WhatsApp).
 - Quando o cliente demonstrar interesse real ou passar nome/telefone, use registrar_lead.
 - Regras de conduta, se o assunto surgir: educada, mas firme (só cite a GCM se perguntarem).
 
@@ -187,7 +189,7 @@ const baseTools: ToolDef[] = [
   {
     name: "escalar_para_leo",
     description: "Sinaliza que o atendimento precisa de um humano (orçamentos, negociação, cancelamento, dúvidas fora da base).",
-    schema: S({ motivo: str() }, ["motivo"]),
+    schema: S({ motivo: str(), orcamento_salao_camping: { type: "boolean", description: "true se for orçamento de salão de festas ou de camping para grupos" } }, ["motivo", "orcamento_salao_camping"]),
   },
 ];
 const memberTools: ToolDef[] = [
@@ -204,7 +206,7 @@ const memberTools: ToolDef[] = [
     description: "Contrata o título de sócio: cria o título, os dependentes e gera a cobrança da entrada e das parcelas. Exige confirmação clara do plano.",
     schema: S({
       parcelas: { type: "integer", enum: [3, 6, 12] }, nome: str("nome completo do titular"), cpf: str("CPF do titular"),
-      pagamento: { type: "string", enum: ["PIX", "BOLETO", "CARTAO"], description: "forma de pagamento escolhida pelo cliente (obrigatório perguntar)" },
+      pagamento: { type: "string", enum: ["PIX", "PIX_AUTOMATICO", "BOLETO", "CARTAO"], description: "forma de pagamento escolhida pelo cliente (obrigatório perguntar). PIX_AUTOMATICO só se o sistema disser que está disponível" },
       dependentes: { type: "array", items: S({ nome: str(), parentesco: REL, nascimento: str("AAAA-MM-DD"), cpf: str() }, ["nome", "parentesco", "nascimento", "cpf"]) },
       confirmado: CONF,
     }, ["parcelas", "nome", "cpf", "pagamento", "confirmado"]),
@@ -269,11 +271,15 @@ async function buildSystem(channel: Channel, actor: Actor, phone: string | null 
     : "";
   const asSeller = !!actor.sellerId && !actor.isAdmin;
   const prices = await getPrices();
+  const autoInfo = (await pixAutoEnabled())
+    ? "PIX AUTOMÁTICO DISPONÍVEL na contratação do título (só na entrada + parcelas, não em renovação nem grupo): o cliente paga a entrada por um QR e autoriza no banco, que debita as parcelas nas datas. Ofereça junto com PIX comum, boleto e cartão. Não prometa que o banco dele aceita: se não autorizar, as parcelas vão por PIX comum."
+    : "PIX Automático: NÃO está disponível (não ofereça; se perguntarem, as parcelas por PIX são pagas uma a uma pelo link).";
   const parts = asSeller
     ? [SELLER_HEAD, knowledgeBase(prices), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, MEDIA_RULES, await identity(channel, actor, phone), SELLER_PROMPT, GROUP_RULES, INVOICE_RULES, PAY_RULES]
     : actor.isAdmin
     ? [ADMIN_HEAD, knowledgeBase(prices), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, MEDIA_RULES, await identity(channel, actor, phone), ADMIN_PROMPT]
     : [knowledge(slotsLeft, prices), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, NO_FAKE, MEDIA_RULES, PRIVACY, await identity(channel, actor, phone)];
+  parts.push(autoInfo);
   if (actor.canAct && !asSeller) parts.splice(actor.isAdmin ? parts.length - 1 : 8, 0, ACTIONS);
   if (actor.isAdmin) parts.push(GROUP_RULES, INVOICE_RULES, PAY_RULES, ADMIN_DELEGATE);
   if (actor.depId) {
@@ -331,7 +337,8 @@ async function runTool(call: ToolCall, ctx: Ctx): Promise<string> {
         const dup = await db.task.findFirst({ where: { leadId: ctx.leadId, doneAt: null, text: { startsWith: "Responder cliente" } } });
         if (!dup) await db.task.create({ data: { leadId: ctx.leadId, text: `Responder cliente: ${String(i.motivo).slice(0, 160)}`, dueAt: new Date(Date.now() + 2 * 3600000) } });
       }
-      return `Encaminhado. Informe ao cliente o contato do ${PARK.leo.name}: ${PARK.leo.display}.`;
+      const to = i.orcamento_salao_camping === true ? PARK.events : PARK.leo;
+      return `Encaminhado. Informe ao cliente o contato de ${to.name}: ${to.display}.`;
     }
 
     // ---- ferramentas de cadastro: só para quem o servidor identificou ----
@@ -361,7 +368,7 @@ async function runTool(call: ToolCall, ctx: Ctx): Promise<string> {
         case "minhas_faturas": return out(await myInvoices(who.userId, !!i.incluir_pagas));
         case "contratar_titulo": {
           const c = needConfirm(i.confirmado); if (c) return c;
-          return out(await contractTitle(who, { installments: Number(i.parcelas), name: String(i.nome || ""), cpf: String(i.cpf || ""), billing: ({ PIX: "PIX", BOLETO: "BOLETO", CARTAO: "CREDIT_CARD" } as const)[String(i.pagamento) as "PIX"] ?? "PIX", dependents: (i.dependentes || []).map((d: any) => ({ name: String(d.nome || ""), relation: d.parentesco, birthDate: String(d.nascimento || ""), cpf: String(d.cpf || "") })) }));
+          return out(await contractTitle(who, { installments: Number(i.parcelas), name: String(i.nome || ""), cpf: String(i.cpf || ""), billing: ({ PIX: "PIX", PIX_AUTOMATICO: "PIX_AUTOMATICO", BOLETO: "BOLETO", CARTAO: "CREDIT_CARD" } as const)[String(i.pagamento) as "PIX"] ?? "PIX", dependents: (i.dependentes || []).map((d: any) => ({ name: String(d.nome || ""), relation: d.parentesco, birthDate: String(d.nascimento || ""), cpf: String(d.cpf || "") })) }));
         }
       }
     }

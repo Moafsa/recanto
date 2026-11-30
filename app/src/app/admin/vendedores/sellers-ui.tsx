@@ -114,7 +114,7 @@ export function Sellers({ sellers, payouts, enabled, hour }: { sellers: SellerRo
         <div className="a-card overflow-x-auto">{payouts.length === 0 ? <p className="a-muted p-5 text-[13px]">Nenhum repasse ainda.</p> : (
           <table className="w-full text-[13px]"><tbody>{payouts.map((p) => (
             <tr key={p.id} className="border-t first:border-t-0" style={{ borderColor: "var(--line)" }}><td className="p-3 whitespace-nowrap">{p.at}</td><td className="p-3">{p.seller}</td><td className="num p-3 font-bold">{brl(p.amount)}</td>
-              <td className="p-3"><Chip tone={PAY_ST[p.status]?.[1]} title={p.error}>{PAY_ST[p.status]?.[0] ?? p.status}</Chip>{p.error && p.status !== "SENT" && <span className="a-faint ml-2 text-xs">{p.error.slice(0, 90)}</span>}</td>
+              <td className="p-3"><Chip tone={PAY_ST[p.status]?.[1]} title={p.error}>{PAY_ST[p.status]?.[0] ?? p.status}</Chip>{p.error && (p.status !== "SENT" || p.error.startsWith("Pago por fora")) && <span className="a-faint ml-2 text-xs">{p.error.slice(0, 90)}</span>}</td>
               <td className="p-3 text-right">{p.status === "UNKNOWN" && <><button className="a-btn a-btn-sm" onClick={() => resolve(p.id, true)}>Foi enviado</button> <button className="a-btn a-btn-sm" onClick={() => resolve(p.id, false)}>Não foi enviado</button></>}</td></tr>))}</tbody></table>)}</div></div>
 
       {draft && (

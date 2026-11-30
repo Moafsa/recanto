@@ -21,7 +21,7 @@ export function phoneVariants(input: string): string[] {
 /** Mesmo número (com/sem 9)? */
 export const samePhone = (a: string, b: string) => { const bv = phoneVariants(b); return phoneVariants(a).some((x) => bv.includes(x)); };
 
-/** "5554991480405" → "(54) 99148-0405". Formatos que não reconhece voltam como vieram. */
+/** "5554993622794" → "(54) 99362-2794". Formatos que não reconhece voltam como vieram. */
 export function formatPhone(input?: string | null): string {
   const d = (input || "").replace(/\D/g, "");
   const n = d.startsWith("55") && d.length >= 12 ? d.slice(2) : d;

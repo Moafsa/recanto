@@ -54,7 +54,7 @@ export const payTools: Tool[] = [
 export const clientTools: Tool[] = [
   { name: "cliente_cadastrar", description: "Cadastra um cliente/interessado (lead) vinculado a quem pede. Se o telefone já existir, só atualiza.", schema: S({ nome: str(), telefone: str("com DDD"), interesse: { type: "string", enum: ["TITULO", "DIARIA", "FESTA", "CAMPING", "OUTRO"] }, observacao: str() }, ["nome", "telefone"]) },
   { name: "cliente_contratar_titulo", description: "Contrata o título de sócio PARA um cliente (cria cadastro, título, dependentes e gera a cobrança). Exige todos os dados e confirmação clara do plano e da forma de pagamento. O cliente fica vinculado ao vendedor.", schema: S({
-    nome: str("nome completo do titular"), cpf: str(), telefone: str("WhatsApp do titular com DDD"), parcelas: { type: "integer", enum: [3, 6, 12] }, pagamento: PAG,
+    nome: str("nome completo do titular"), cpf: str(), telefone: str("WhatsApp do titular com DDD"), parcelas: { type: "integer", enum: [3, 6, 12] }, pagamento: { type: "string", enum: ["PIX", "PIX_AUTOMATICO", "BOLETO", "CARTAO"] },
     dependentes: { type: "array", items: S({ nome: str(), parentesco: { type: "string", enum: ["SPOUSE", "CHILD", "FATHER", "MOTHER", "IN_LAW"] }, nascimento: str("AAAA-MM-DD"), cpf: str() }, ["nome", "parentesco", "nascimento", "cpf"]) }, confirmado: CONF }, ["nome", "cpf", "telefone", "parcelas", "pagamento", "confirmado"]) },
   { name: "cliente_faturas", description: "Lista as cobranças de um cliente (pelo telefone) com os links de pagamento.", schema: S({ telefone: str(), incluir_pagas: { type: "boolean" } }, ["telefone"]) },
   { name: "cliente_gerar_fatura", description: "Gera o link de pagamento de uma cobrança do cliente que está sem fatura (semFatura=true em cliente_faturas).", schema: S({ telefone: str(), fatura_id: str(), pagamento: PAG }, ["telefone", "fatura_id", "pagamento"]) },
@@ -379,7 +379,7 @@ export async function runAssistantTool(name: string, i: Record<string, any>, a: 
     if (!u.sellerId && !a.isAdmin) await db.user.update({ where: { id: u.id }, data: { sellerId: a.sellerId! } });
     await db.lead.updateMany({ where: { phone: { in: phoneVariants(phone) }, sellerId: null }, data: { sellerId: u.sellerId ?? (a.isAdmin ? null : a.sellerId!) } });
     const r = await contractTitle({ userId: u.id, channel: ctx.channel }, {
-      installments: Number(i.parcelas), name: String(i.nome || ""), cpf: String(i.cpf || ""), billing: BILL[String(i.pagamento) as "PIX"] ?? "PIX",
+      installments: Number(i.parcelas), name: String(i.nome || ""), cpf: String(i.cpf || ""), billing: i.pagamento === "PIX_AUTOMATICO" ? "PIX_AUTOMATICO" : BILL[String(i.pagamento) as "PIX"] ?? "PIX",
       dependents: (Array.isArray(i.dependentes) ? i.dependentes : []).map((d: any) => ({ name: String(d.nome || ""), relation: d.parentesco, birthDate: String(d.nascimento || ""), cpf: String(d.cpf || "") })),
     });
     if (r.ok) await audit({ actorId: who ?? undefined, channel: ctx.channel, action: "VENDEDOR_CONTRATOU", detail: `cliente ${u.id}` });

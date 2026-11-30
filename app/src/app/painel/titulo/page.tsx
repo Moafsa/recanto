@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus, Trash2 } from "lucide-react";
 import { TITLE_PLAN, brl } from "@/lib/park";
@@ -11,7 +11,9 @@ export default function Contratar() {
   const [name, setName] = useState("");
   const [cpf, setCpf] = useState("");
   const [inst, setInst] = useState<3 | 6 | 12>(3);
-  const [pay, setPay] = useState<"PIX" | "BOLETO" | "CREDIT_CARD">("PIX");
+  const [pay, setPay] = useState<"PIX" | "PIX_AUTOMATICO" | "BOLETO" | "CREDIT_CARD">("PIX");
+  const [pixAuto, setPixAuto] = useState(false);
+  useEffect(() => { fetch("/api/titles").then((r) => r.json()).then((d) => setPixAuto(!!d.pixAuto)).catch(() => {}); }, []);
   const [deps, setDeps] = useState<DepDraft[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -51,11 +53,12 @@ export default function Contratar() {
           </div>
           <div>
             <div className="mb-2 text-sm text-cream/60">Forma de pagamento</div>
-            <div className="grid grid-cols-3 gap-2">
-              {([["PIX", "PIX"], ["BOLETO", "Boleto"], ["CREDIT_CARD", "Cartão"]] as const).map(([k, l]) => (
+            <div className={`grid gap-2 ${pixAuto ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
+              {([["PIX", "PIX"], ...(pixAuto ? [["PIX_AUTOMATICO", "PIX Automático"]] as const : []), ["BOLETO", "Boleto"], ["CREDIT_CARD", "Cartão"]] as const).map(([k, l]) => (
                 <button type="button" key={k} onClick={() => setPay(k)} aria-pressed={pay === k} className={`rounded-2xl border px-3 py-3 text-sm font-semibold transition ${pay === k ? "border-aqua bg-aqua/15 text-aqua" : "border-white/15"}`}>{l}</button>
               ))}
             </div>
+            {pay === "PIX_AUTOMATICO" && <p className="mt-2 text-xs text-aqua">Você paga a entrada por um QR Code e, no app do seu banco, autoriza o débito das {inst} parcelas nas datas certas. Dá para cancelar a autorização pelo banco; nesse caso, as parcelas passam a ser enviadas por PIX comum. Se o seu banco não autorizar, é igual.</p>}
             {pay === "CREDIT_CARD" && <p className="mt-2 text-xs text-sun">No cartão é somada a taxa da operadora em cada cobrança (entrada e parcelas). Por PIX ou boleto o valor é exatamente o informado acima.</p>}
           </div>
           <div>

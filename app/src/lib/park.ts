@@ -4,7 +4,7 @@
 export const COMPANY = {
   name: "PARQUE E CAMPING RECANTO DA LAGOA LTDA", cnpj: "55.708.849/0001-06",
   seat: "Rua Travessão Esmeralda, nº 8, Zona Rural, CEP 95270-000, Flores da Cunha/RS",
-  email: "recantodalagoars@gmail.com", whatsapp: "(54) 99148-0405",
+  email: "recantodalagoars@gmail.com", whatsapp: "(54) 99362-2794",
 } as const;
 
 export const PARK = {
@@ -13,8 +13,11 @@ export const PARK = {
   address: "Estrada Velha Caxias, 300, bairro São Cristóvão, Flores da Cunha - RS",
   cep: "95270-000",
   instagram: "https://www.instagram.com/recantodalagoars/",
-  // contato geral do parque (site, e-mails, dúvidas); o Leo só atende orçamento de salão/camping e escalonamentos da IA
-  contact: { phone: "5554991480405", display: "(54) 99148-0405" },
+  // contato geral do parque (site, e-mails, dúvidas; é onde a Pérola atende)
+  contact: { phone: "5554993622794", display: "(54) 99362-2794" },
+  // orçamento de salão de festas e de camping para grupos
+  events: { name: "Chaiane", phone: "5554996870742", display: "(54) 99687-0742" },
+  // demais casos que a Pérola passa para uma pessoa (cancelamento, negociação, dúvidas fora da base)
   leo: { name: "Leo", phone: "5554991239491", display: "(54) 99123-9491" },
   openingDate: "2026-12-05",
   openingLabel: "5 de dezembro de 2026",

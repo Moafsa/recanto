@@ -16,6 +16,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const body = await req.json().catch(() => null);
+  if (typeof body?.event === "string" && body.event.startsWith("PIX_AUTOMATIC_")) {
+    const { applyAutoEvent } = await import("@/lib/pix-auto");
+    await applyAutoEvent(body).catch((e) => console.error("[pix-auto-webhook]", e)); // o agendador repete a sincronização
+  }
   if (body?.event && body?.payment?.id) await applyWebhook(body.event, body.payment);
   if (body?.event && body?.transfer) await applyTransferWebhook(body.event, body.transfer).catch(() => {});
   return NextResponse.json({ ok: true });

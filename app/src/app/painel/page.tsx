@@ -28,7 +28,7 @@ const H = ({ children }: { children: React.ReactNode }) => <h3 className="a-h mb
 
 export const dynamic = "force-dynamic";
 
-type Pay = { id: string; kind: string; number: number; valueCents: number; feeCents: number; status: string; dueDate: Date; paidAt: Date | null; invoiceUrl: string | null };
+type Pay = { id: string; kind: string; number: number; valueCents: number; feeCents: number; status: string; dueDate: Date; paidAt: Date | null; invoiceUrl: string | null; titleId: string; billingType: string };
 
 /** Cobranças agrupadas por temporada: a 1ª tem entrada + parcelas; cada renovação abre a temporada seguinte. */
 function seasonsOf(t: { activatedAt: Date | null; payments: Pay[] }) {
@@ -56,6 +56,7 @@ export default async function Painel() {
     orderBy: { number: "asc" },
   });
   const me = await db.user.findUnique({ where: { id: user.id } });
+  const autoTitles = new Set((await db.pixAuthorization.findMany({ where: { titleId: { in: titles.map((t) => t.id) }, status: { in: ["CREATED", "ACTIVE"] }, fallbackAt: null }, select: { titleId: true } })).map((x) => x.titleId));
   const tpl = await activeTemplate();
   const price = await renewalPriceCents();
   const cardPrice = price ? (await cardGross(price)).grossCents : null;
@@ -134,7 +135,7 @@ export default async function Painel() {
                                 <span className="num text-right text-[14px] font-bold">{brl(p.valueCents + p.feeCents)}{p.feeCents > 0 && <span className="a-faint block text-[10.5px] font-medium">inclui taxa do cartão</span>}</span>
                                 <Chip tone={tone(p.status)}>{LABEL[p.status] ?? p.status}</Chip>
                                 {p.invoiceUrl && p.status !== "RECEIVED" && p.status !== "CANCELLED" && <a href={p.invoiceUrl} target="_blank" rel="noopener noreferrer" className="a-btn a-btn-primary a-btn-sm">Pagar</a>}
-                                {!p.invoiceUrl && (p.status === "PENDING" || p.status === "OVERDUE") && <PayButton paymentId={p.id} />}
+                                {!p.invoiceUrl && (p.status === "PENDING" || p.status === "OVERDUE") && (autoTitles.has(p.titleId) && p.billingType === "PIX_AUTOMATICO" ? <span className="a-chip" title="O seu banco debita na data do vencimento">Débito automático</span> : <PayButton paymentId={p.id} />)}
                               </div>
                             </li>
                           ))}

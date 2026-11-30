@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2, X, ChevronDown } from "lucide-react";
 import { TITLE_PLAN, brl } from "@/lib/park";
@@ -20,6 +20,8 @@ async function api(url: string, method: string, body?: object) {
 export function NewMember({ lead, label = "Novo sócio" }: { lead?: { id: string; name: string | null; phone: string | null; email: string | null }; label?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [pixAuto, setPixAuto] = useState(false);
+  useEffect(() => { fetch("/api/titles").then((r) => r.json()).then((d) => setPixAuto(!!d.pixAuto)).catch(() => {}); }, []);
   const [f, setF] = useState({ name: lead?.name ?? "", phone: lead?.phone ?? "", email: lead?.email ?? "", cpf: "", installments: 3, lot: "", chargeMode: "MANUAL", billingType: "PIX", notes: "" });
   const [deps, setDeps] = useState<DepDraft[]>([]);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [done, setDone] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export function NewMember({ lead, label = "Novo sócio" }: { lead?: { id: string
                   </select>
                   <select value={f.lot} onChange={(e) => set("lot", e.target.value)} className={`${field} bg-deep`}><option value="">Lote automático</option><option value="PROMO">Promocional</option><option value="NORMAL">Normal</option></select>
                   <select value={f.chargeMode} onChange={(e) => set("chargeMode", e.target.value)} className={`${field} bg-deep`}><option value="MANUAL">Cobrança manual (dinheiro / PIX direto)</option><option value="ASAAS">Gerar cobrança no Asaas</option></select>
-                  {f.chargeMode === "ASAAS" && <select value={f.billingType} onChange={(e) => set("billingType", e.target.value)} className={`${field} bg-deep`} aria-label="Forma de pagamento"><option value="PIX">Pagamento por PIX</option><option value="BOLETO">Pagamento por boleto</option><option value="CREDIT_CARD">Cartão (soma a taxa do cartão)</option></select>}
+                  {f.chargeMode === "ASAAS" && <select value={f.billingType} onChange={(e) => set("billingType", e.target.value)} className={`${field} bg-deep`} aria-label="Forma de pagamento"><option value="PIX">Pagamento por PIX</option>{pixAuto && <option value="PIX_AUTOMATICO">PIX Automático</option>}<option value="BOLETO">Pagamento por boleto</option><option value="CREDIT_CARD">Cartão (soma a taxa do cartão)</option></select>}
                 </div>
                 <div>
                   <div className="mb-2 flex items-center justify-between text-xs text-cream/60">Dependentes (nascimento e CPF obrigatórios)<button type="button" onClick={() => setDeps([...deps, emptyDep()])} className="flex items-center gap-1 text-aqua"><Plus size={13} />Adicionar</button></div>

@@ -6,7 +6,7 @@ export const source: Record<string, string> = { SITE: "Site", WHATSAPP: "WhatsAp
 export const interest: Record<string, string> = { TITULO: "Título de sócio", DIARIA: "Diária", FESTA: "Salão de festas", CAMPING: "Camping", OUTRO: "Outro" };
 export const lot: Record<string, string> = { PROMO: "Promocional", NORMAL: "Normal" };
 export const channel: Record<string, string> = { SITE: "Site", PAINEL: "Painel do sócio", WHATSAPP: "WhatsApp" };
-export const billing: Record<string, string> = { MANUAL: "Manual", PIX: "PIX", BOLETO: "Boleto", UNDEFINED: "Asaas (PIX/boleto)" };
+export const billing: Record<string, string> = { MANUAL: "Manual", PIX: "PIX", PIX_AUTOMATICO: "PIX Automático", BOLETO: "Boleto", UNDEFINED: "Asaas (PIX/boleto)" };
 export const relation: Record<string, string> = { SPOUSE: "Cônjuge", CHILD: "Filho(a)", FATHER: "Pai", MOTHER: "Mãe", IN_LAW: "Sogro(a)" };
 export const payKind = (kind: string, n: number, total: number) => (kind === "ENTRY" ? "Entrada" : kind === "RENEWAL" ? `Renovação ${n}` : `Parcela ${n} de ${total}`);
 export const L = (map: Record<string, string>, k?: string | null) => (k ? map[k] ?? k : "—");

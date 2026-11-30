@@ -31,6 +31,9 @@ export async function deleteAsaasPayment(asaasId: string): Promise<{ ok: true } 
 
 /** Cancela no Asaas (e no sistema) todas as cobranças em aberto do título. Para na primeira falha do Asaas, sem marcar essa como cancelada. */
 export async function cancelOpenCharges(titleId: string): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
+  const { cancelAuthsOfTitle } = await import("./pix-auto");
+  const auth = await cancelAuthsOfTitle(titleId); // primeiro a autorização: sem isso o banco continuaria debitando
+  if (!auth.ok) return { ok: false, error: `Não foi possível cancelar o PIX Automático no Asaas (${auth.error}).` };
   const open = await db.payment.findMany({ where: { titleId, status: { in: ["PENDING", "OVERDUE"] } } });
   let count = 0;
   for (const p of open) {
@@ -95,7 +98,7 @@ export async function cardGross(netCents: number) {
 }
 
 /** Split de uma cobrança: no cartão o percentual incide sobre o valor SEM a taxa da operadora; nas demais, sobre a fatura. */
-async function splitFor(netCents: number, card: boolean) {
+export async function splitFor(netCents: number, card: boolean) {
   const c = await splitConfig();
   if (!c) return {};
   return { split: [card ? { walletId: c.walletId, fixedValue: Math.round(netCents * c.percent / 100) / 100 } : { walletId: c.walletId, percentualValue: c.percent }] };
@@ -105,8 +108,26 @@ async function splitFor(netCents: number, card: boolean) {
  * Gera a entrada (vence em 2 dias) + o saldo (1º vencimento em 30 dias). Cada cobrança tem seu link.
  * PIX/boleto: parcelamento do Asaas. Cartão: uma cobrança por parcela, cada uma com a taxa do cartão somada.
  */
-export async function chargeTitle(titleId: string, cpfCnpj: string, billingType: BillingType = "PIX") {
-  try { return await chargeTitleInner(titleId, cpfCnpj, billingType); }
+export type TitleBilling = BillingType | "PIX_AUTOMATICO";
+export async function chargeTitle(titleId: string, cpfCnpj: string, billingType: TitleBilling = "PIX"): Promise<Awaited<ReturnType<typeof chargeTitleInner>> & { auto?: boolean }> {
+  if (billingType === "PIX_AUTOMATICO") {
+    const { createAuto, pixAutoEnabled } = await import("./pix-auto");
+    if (await pixAutoEnabled()) {
+      try {
+        const { entryUrl } = await createAuto(titleId, cpfCnpj);
+        const t = await db.title.findUniqueOrThrow({ where: { id: titleId } });
+        return { entryUrl, entryGrossCents: t.entryCents, entryFeeCents: 0, installmentGrossCents: t.installmentCents, installmentFeeCents: 0, auto: true };
+      } catch (e) {
+        // nunca trava a venda: segue com PIX comum
+        console.error("[pix-auto] não foi possível criar a autorização:", e instanceof Error ? e.message : e);
+        await db.auditLog.create({ data: { channel: "ASAAS", action: "PIX_AUTO_INDISPONIVEL", detail: (e as Error).message.slice(0, 300) } }).catch(() => {});
+        await cancelOpenCharges(titleId).catch(() => {});
+        await db.payment.deleteMany({ where: { titleId, asaasId: null } });
+      }
+    }
+    billingType = "PIX";
+  }
+  try { return await chargeTitleInner(titleId, cpfCnpj, billingType as BillingType); }
   catch (e) {
     // falhou no meio: não deixa cobranças órfãs no Asaas (nem registros abertos no sistema)
     await cancelOpenCharges(titleId).catch(() => {});
@@ -114,7 +135,7 @@ export async function chargeTitle(titleId: string, cpfCnpj: string, billingType:
   }
 }
 
-async function chargeTitleInner(titleId: string, cpfCnpj: string, billingType: BillingType) {
+async function chargeTitleInner(titleId: string, cpfCnpj: string, billingType: BillingType): Promise<{ entryUrl: string; entryGrossCents: number; entryFeeCents: number; installmentGrossCents: number; installmentFeeCents: number }> {
   const title = await db.title.findUniqueOrThrow({ where: { id: titleId }, include: { holder: true } });
   const holder = title.holder;
   const customer = await ensureCustomer({
@@ -189,6 +210,7 @@ async function chargeTitleInner(titleId: string, cpfCnpj: string, billingType: B
 /** Gera a fatura (Asaas) de uma cobrança que ainda não tem link (lançada à mão). Cartão soma a taxa; o split segue a configuração. */
 export async function chargeExisting(paymentId: string, billingType: BillingType = "PIX") {
   const p = await db.payment.findUniqueOrThrow({ where: { id: paymentId }, include: { title: { include: { holder: true } } } });
+  if (await (await import("./pix-auto")).autoHolds(p)) throw new Error("Esta parcela está no PIX Automático: o débito é feito na data e não há cobrança em aberto para pagar agora.");
   if (p.invoiceUrl) return { url: p.invoiceUrl, grossCents: p.valueCents + p.feeCents, feeCents: p.feeCents, reused: true };
   if (p.status !== "PENDING" && p.status !== "OVERDUE") throw new Error("Esta cobrança não está em aberto.");
   const cpf = p.title.holder.cpf;
@@ -260,6 +282,9 @@ export async function chargeExtra(input: { name: string; cpfCnpj: string; phone?
 export async function applyWebhook(event: string, payment: { id: string; status?: string; paymentDate?: string }) {
   const local = await db.payment.findUnique({ where: { asaasId: payment.id } });
   if (!local) {
+    const { matchInitialPayment } = await import("./pix-auto");
+    const initial = await matchInitialPayment(payment as never).catch((e) => { console.error("[pix-auto]", e); return null; });
+    if (initial) return applyWebhook(event, payment);
     const { applyGroupWebhook } = await import("./group-pay");
     await applyGroupWebhook(event, payment).catch((e) => console.error("[grupo-webhook]", e));
     const { applyExtraWebhook } = await import("./extras");
