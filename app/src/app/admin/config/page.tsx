@@ -5,6 +5,8 @@ import { activeTemplate } from "@/lib/contract";
 import { renewalPriceCents } from "@/lib/asaas";
 import { ContractEditor, RenewalForm } from "./config-forms";
 import GateAccess from "./gate-access";
+import TicketForm from "./ticket-form";
+import { getPrices } from "@/lib/tickets";
 import { fmtBrt } from "@/lib/time";
 import { SettingsForm } from "../forms";
 import { PageHeader } from "../ui";
@@ -32,6 +34,7 @@ export default async function Config() {
               ))}</tbody></table></div>
           )}
         </section>
+        <TicketForm initial={await getPrices()} />
         <GateAccess />
         <RenewalForm cents={renewal} />
         <ContractEditor initial={{ version: tpl.version, title: tpl.title, body: tpl.body, provisional: tpl.provisional, accepted }} />

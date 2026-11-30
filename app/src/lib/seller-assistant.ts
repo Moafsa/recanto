@@ -4,7 +4,8 @@ import { db } from "./db";
 import { brl } from "./park";
 import { phoneVariants, normalizePhone } from "./phone";
 import { cpfValid } from "./rules";
-import { addMembers, describeGroup, groupUrl, newGroup, totals, MAX_GROUP } from "./groups";
+import { addMembers, describeGroup, groupUrl, newGroup, setGroupDeal, totals, MAX_GROUP } from "./groups";
+import { cancelExtra, createExtra, sellerOfPhone } from "./extras";
 import { chargeGroup, type BillingType } from "./asaas";
 import { contractTitle, invoiceFor, myInvoices, type R } from "./actions";
 import { logActivity } from "./crm";
@@ -24,13 +25,23 @@ const PAG = { type: "string", enum: ["PIX", "BOLETO", "CARTAO"] };
 const BILL = { PIX: "PIX", BOLETO: "BOLETO", CARTAO: "CREDIT_CARD" } as const;
 
 export const groupTools: Tool[] = [
-  { name: "grupo_criar", description: "Cria um grupo de visitação (excursão, empresa, igreja, escola...) com lista de pessoas vazia. Devolve o link ÚNICO da lista, que o organizador compartilha com os integrantes.", schema: S({ nome: str("nome do grupo"), data_visita: str("AAAA-MM-DD (opcional)"), observacao: str() }, ["nome"]) },
+  { name: "grupo_criar", description: "Cria um grupo de visitação (excursão, empresa, igreja, escola...) com lista de pessoas vazia. Devolve o link ÚNICO da lista, que o organizador compartilha com os integrantes.", schema: S({ nome: str("nome do grupo"), data_visita: str("AAAA-MM-DD (opcional)"), observacao: str(), ingresso: { type: "string", enum: ["PARQUE_PISCINA", "PARQUE"], description: "tipo de ingresso do grupo inteiro; só PARQUE se a pessoa disser que o grupo não vai usar a piscina (e só quando a tabela tiver os dois ingressos)" } }, ["nome"]) },
   { name: "grupo_atualizar", description: "Muda nome, data da visita ou observação de um grupo.", schema: S({ grupo_id: GID, nome: str(), data_visita: str("AAAA-MM-DD"), observacao: str() }) },
   { name: "grupo_adicionar_pessoas", description: `Cadastra pessoas na lista do grupo (até ${MAX_GROUP}). Extraia você mesma os nomes do texto, da transcrição de áudio ou da foto/PDF da lista que a pessoa enviou. Telefone é opcional. Marque criança quando a lista disser (criança, menor, filho pequeno ou idade baixa).`, schema: S({ grupo_id: GID, pessoas: { type: "array", items: S({ nome: str(), telefone: str("com DDD, se houver"), tipo: { type: "string", enum: ["ADULTO", "CRIANCA"] } }, ["nome"]) } }, ["pessoas"]) },
   { name: "grupo_remover_pessoa", description: "Remove uma pessoa da lista (pelo número da lista ou pelo nome). Peça confirmação.", schema: S({ grupo_id: GID, pessoa: str("número (n) ou nome exato"), confirmado: CONF }, ["pessoa", "confirmado"]) },
   { name: "grupo_ver", description: "Mostra um grupo (pessoas, total, situação da fatura, link da lista e quantos já entraram). Sem grupo_id e com vários grupos, lista os últimos.", schema: S({ grupo_id: GID }) },
   { name: "grupo_precos", description: "Altera o valor por adulto/criança ou o desconto do grupo (promoção, negociação). SÓ o administrador pode. Valores em reais.", schema: S({ grupo_id: GID, valor_adulto: { type: "number" }, valor_crianca: { type: "number" }, desconto_total: { type: "number", description: "abatimento em reais sobre o total" }, confirmado: CONF }, ["confirmado"]) },
   { name: "grupo_gerar_fatura", description: "Gera a fatura ÚNICA do grupo (PIX, boleto ou cartão) em nome de um responsável. Exige nome e CPF/CNPJ do responsável e confirmação do total. Se a lista mudar depois, gere de novo.", schema: S({ grupo_id: GID, responsavel_nome: str(), responsavel_cpf: str("CPF ou CNPJ"), pagamento: PAG, confirmado: CONF }, ["responsavel_nome", "responsavel_cpf", "pagamento", "confirmado"]) },
+];
+export const invoiceTools: Tool[] = [
+  { name: "grupo_valor_fechado", description: "Registra o VALOR FECHADO negociado para um grupo (substitui o cálculo por pessoa e não muda com a lista). Cancela a fatura em aberto, se houver. remover=true volta ao preço por pessoa.", schema: S({ grupo_id: GID, valor: { type: "number", description: "valor da visita em reais, SEM a taxa de rolha" }, remover: { type: "boolean" }, confirmado: CONF }, ["confirmado"]) },
+  { name: "grupo_rolha", description: "Inclui ou tira a taxa de rolha (uma por grupo) da fatura do grupo.", schema: S({ grupo_id: GID, incluir: { type: "boolean" }, confirmado: CONF }, ["incluir", "confirmado"]) },
+  { name: "avulsa_gerar", description: "Gera uma fatura AVULSA de valor livre (aluguel, pacote negociado, sinal, só a taxa de rolha...). Não serve para título, parcela nem para o grupo que já tem lista (use grupo_valor_fechado).", schema: S({
+    nome: str("nome de quem vai pagar"), cpf_cnpj: str(), telefone: str("WhatsApp do cliente com DDD, se houver"), descricao: str("o que está sendo cobrado"),
+    valor: { type: "number", description: "em reais, SEM a taxa de rolha (0 se for só a rolha)" }, incluir_rolha: { type: "boolean" }, data: str("AAAA-MM-DD a que a cobrança se refere (padrão: hoje)"), pagamento: PAG,
+    vendedor: str("SÓ administrador: vendedor que recebe a comissão (opcional)"), confirmado: CONF }, ["nome", "cpf_cnpj", "descricao", "valor", "pagamento", "confirmado"]) },
+  { name: "avulsa_listar", description: "Lista as últimas faturas avulsas (vendedor: só as dele), com situação e link.", schema: S({}) },
+  { name: "avulsa_cancelar", description: "Cancela uma fatura avulsa ainda não paga (id de avulsa_listar).", schema: S({ fatura_id: str(), confirmado: CONF }, ["fatura_id", "confirmado"]) },
 ];
 export const clientTools: Tool[] = [
   { name: "cliente_cadastrar", description: "Cadastra um cliente/interessado (lead) vinculado a quem pede. Se o telefone já existir, só atualiza.", schema: S({ nome: str(), telefone: str("com DDD"), interesse: { type: "string", enum: ["TITULO", "DIARIA", "FESTA", "CAMPING", "OUTRO"] }, observacao: str() }, ["nome", "telefone"]) },
@@ -54,7 +65,7 @@ export const delegateTools: Tool[] = [
     novas: { type: "array", items: S({ texto: str(), prazo: str("AAAA-MM-DD ou AAAA-MM-DDTHH:mm (Brasília), opcional"), telefone_cliente: str("lead/cliente ligado à tarefa, opcional") }, ["texto"]) },
     com_cliente: { type: "boolean" }, confirmado: CONF }, ["vendedor", "confirmado"]) },
 ];
-export const assistantToolNames = [...groupTools, ...clientTools, ...selfTools, ...delegateTools].map((t) => t.name);
+export const assistantToolNames = [...groupTools, ...invoiceTools, ...clientTools, ...selfTools, ...delegateTools].map((t) => t.name);
 
 const ok = (message: string, data?: unknown): R => ({ ok: true, message, data });
 const fail = (message: string): R => ({ ok: false, message });
@@ -170,9 +181,48 @@ export async function runAssistantTool(name: string, i: Record<string, any>, a: 
     return ok(`${moved} tarefa(s) reatribuída(s) e ${created} criada(s) para ${seller.name}. Ele vê em "Tarefas" ao entrar no sistema.`, { avisos: notes });
   }
 
+  if (name.startsWith("avulsa_")) {
+    if (name === "avulsa_listar") {
+      const xs = await db.extraInvoice.findMany({ where: a.isAdmin ? {} : { sellerId: a.sellerId! }, orderBy: { createdAt: "desc" }, take: 15 });
+      return ok(xs.length ? "Últimas faturas avulsas" : "Nenhuma fatura avulsa ainda.", xs.map((x) => ({ id: x.id, nome: x.name, descricao: x.description, valor: brl(x.invoiceCents), rolha: x.corkageCents ? brl(x.corkageCents) : null, situacao: x.status === "PAID" ? "paga" : x.status === "CANCELLED" ? "cancelada" : "em aberto", data: x.date, link: x.invoiceUrl })));
+    }
+    if (i.confirmado !== true) return fail("Falta a confirmação clara. Repita os dados da cobrança e peça um 'sim'.");
+    if (name === "avulsa_cancelar") {
+      const x = await db.extraInvoice.findUnique({ where: { id: String(i.fatura_id || "") } });
+      if (!x || (!a.isAdmin && x.sellerId !== a.sellerId)) return fail("Não achei essa fatura entre as suas.");
+      const r = await cancelExtra(x.id);
+      if (!r.ok) return fail(r.message);
+      await audit({ actorId: who ?? undefined, channel: ctx.channel, action: "AVULSA_CANCELADA", detail: `${x.id} ${x.name} ${x.invoiceCents}` });
+      return ok("Fatura cancelada.");
+    }
+    if (name !== "avulsa_gerar") return fail("Ação desconhecida.");
+    const doc = String(i.cpf_cnpj || "").replace(/\D/g, "");
+    if (!(doc.length === 14 || (doc.length === 11 && cpfValid(doc)))) return fail("CPF/CNPJ de quem vai pagar é inválido.");
+    const nm = String(i.nome || "").trim();
+    if (nm.length < 3) return fail("Informe o nome de quem vai pagar.");
+    const value = Number(i.valor);
+    if (!Number.isFinite(value) || value < 0) return fail("Informe o valor em reais.");
+    const desc = String(i.descricao || "").trim();
+    if (/rolha/i.test(desc) && i.incluir_rolha !== true) return fail("Para cobrar a taxa de rolha use incluir_rolha=true, e deixe em 'valor' só o que não é rolha (0 se for apenas a rolha).");
+    const phone = i.telefone ? normalizePhone(String(i.telefone)) : null;
+    if (i.telefone && !phone) return fail("Telefone do cliente inválido (use DDD).");
+    const owner = await sellerOfPhone(phone);
+    let sellerId: string | null = a.isAdmin ? owner : a.sellerId!;
+    if (!a.isAdmin && owner && owner !== a.sellerId) return fail("Este cliente já é de outro vendedor.");
+    if (a.isAdmin && i.vendedor) { const f = await findSeller(String(i.vendedor)); if ("error" in f) return fail(f.error); sellerId = f.seller!.id; }
+    try {
+      const r = await createExtra({ name: nm, cpfCnpj: doc, phone, description: desc, valueCents: Math.round(value * 100), corkage: i.incluir_rolha === true, date: i.data, billing: (BILL[String(i.pagamento) as "PIX"] ?? "PIX") as BillingType, sellerId, createdById: who });
+      if (!r.ok) return fail(r.message);
+      const x = r.invoice;
+      if (!r.reused) await audit({ actorId: who ?? undefined, channel: ctx.channel, action: "AVULSA_CRIADA", detail: `${x.id} ${x.name} "${x.description}" valor ${x.valueCents} rolha ${x.corkageCents}` });
+      const seller = x.sellerId ? await db.seller.findUnique({ where: { id: x.sellerId }, select: { name: true } }) : null;
+      return ok(r.reused ? "Essa mesma fatura já estava em aberto: segue o link (não criei outra)." : "Fatura avulsa criada.", { link: x.invoiceUrl, valorTotal: brl(x.invoiceCents), taxaDeRolha: x.corkageCents ? brl(x.corkageCents) : null, comissao: seller && r.commissionCents > 0 ? `${brl(r.commissionCents)} para ${seller.name} quando for paga (a rolha não comissiona)` : "esta cobrança não gera comissão" });
+    } catch (e) { console.error("[avulsa]", e instanceof Error ? e.message : e); return fail("Não consegui gerar a fatura no Asaas agora. Confira o CPF/CNPJ e tente de novo."); }
+  }
+
   if (name === "grupo_criar") {
     if (String(i.nome || "").trim().length < 2) return fail("Informe o nome do grupo.");
-    const g = await newGroup({ name: String(i.nome), visitDate: i.data_visita, note: i.observacao, sellerId: a.isAdmin ? null : a.sellerId, createdById: who });
+    const g = await newGroup({ name: String(i.nome), visitDate: i.data_visita, note: i.observacao, sellerId: a.isAdmin ? null : a.sellerId, createdById: who, pool: i.ingresso !== "PARQUE" });
     return ok("Grupo criado. Peça a lista de pessoas (pode ser texto, áudio ou foto).", await describeGroup(g.id));
   }
   if (name === "grupo_ver") {
@@ -210,8 +260,17 @@ export async function runAssistantTool(name: string, i: Record<string, any>, a: 
       const m = /^\d+$/.test(ref) ? ms[Number(ref) - 1] : ms.find((x) => x.name.toLowerCase() === ref.toLowerCase());
       if (!m) return fail("Não achei essa pessoa na lista.");
       await db.groupMember.delete({ where: { id: m.id } });
-      if (g.status === "INVOICED") await db.group.update({ where: { id: g.id }, data: { status: "OPEN" } });
-      return ok(`${m.name} removido(a).${g.status === "INVOICED" ? " A fatura anterior não vale mais: gere de novo." : ""}`);
+      const reopen = g.status === "INVOICED" && g.fixedCents == null;
+      if (reopen) await db.group.update({ where: { id: g.id }, data: { status: "OPEN" } });
+      return ok(`${m.name} removido(a).${reopen ? " A fatura anterior não vale mais: gere de novo." : ""}`);
+    }
+    if (name === "grupo_valor_fechado" || name === "grupo_rolha") {
+      if (i.confirmado !== true) return fail("Falta a confirmação clara. Repita o valor e peça um 'sim'.");
+      if (name === "grupo_valor_fechado" && i.remover !== true && !(typeof i.valor === "number" && i.valor > 0)) return fail("Informe o valor fechado em reais.");
+      const r = await setGroupDeal(g.id, name === "grupo_rolha" ? { corkage: i.incluir === true } : { fixedCents: i.remover === true ? null : Math.round(i.valor * 100) });
+      if (!r.ok) return fail(r.message);
+      await audit({ actorId: who ?? undefined, channel: ctx.channel, action: name === "grupo_rolha" ? "GRUPO_ROLHA" : "GRUPO_VALOR_FECHADO", detail: `${g.id} ${g.name}: ${name === "grupo_rolha" ? i.incluir : i.remover ? "removido" : i.valor}` });
+      return ok(`${r.changed ? "Valor atualizado." : "Já estava assim."}${r.cancelledInvoice ? " A fatura anterior foi cancelada: gere a nova." : ""}`, await describeGroup(g.id));
     }
     if (name === "grupo_precos") {
       if (!a.isAdmin) return fail("Só o administrador altera os valores do grupo. Peça para o administrador.");

@@ -2,8 +2,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getConfig } from "./config";
 import { db, promoSlots } from "./db";
-import { PARK, TITLE_PLAN, DAILY, HOURS, brl } from "./park";
-import { groupTools, clientTools, selfTools, delegateTools, assistantToolNames, runAssistantTool } from "./seller-assistant";
+import { PARK, TITLE_PLAN, HOURS, brl } from "./park";
+import { getPrices } from "./tickets";
+import { priceText, unitPrice, type TicketPrices } from "./ticket-prices";
+import { invoiceTools, groupTools, clientTools, selfTools, delegateTools, assistantToolNames, runAssistantTool } from "./seller-assistant";
 import { activeNotices, pendingNotices, createNotice, endNotice, audit } from "./notices";
 import { addDependent, cardLink, contractTitle, invoiceFor, myInvoices, myOverview, myEntries, photoFromChat, removeDependent, renewTitleAction, updateDependent, updateProfile, type R } from "./actions";
 import { familyOf } from "./portaria";
@@ -80,7 +82,7 @@ const ACTIONS = `AÇÕES (cadastro, dependentes, cobranças)
 - Para contratar você precisa ter, nesta ordem e UM por vez: nome completo, CPF, número de parcelas (3, 6 ou 12), se há dependentes (nome, parentesco, nascimento e CPF de cada um) e a forma de pagamento. Só depois repita tudo e peça o "sim". Antes de contratar, pergunte como prefere pagar (PIX, boleto ou cartão de crédito) e confirme junto com o plano. Ao contratar, informe: valor da entrada, quando vence, o plano e envie o link de pagamento da entrada.
 - Depois de qualquer ação, confirme o que foi feito e pergunte se precisa de mais algo.`;
 
-function knowledgeBase() {
+function knowledgeBase(prices: TicketPrices) {
   const opts = TITLE_PLAN.options.map((o) => `${o.installments}x de ${brl(o.valueCents)}`).join(" | ");
   const plans = TITLE_PLAN.options.map((o) => `${o.installments}x de ${brl(o.valueCents)} (total ${brl(TITLE_PLAN.entryCents + o.installments * o.valueCents)})`).join("; ");
   return `BASE DE CONHECIMENTO (tabela normal; os AVISOS VIGENTES, quando houver, prevalecem sobre ela)
@@ -88,7 +90,7 @@ function knowledgeBase() {
 2. Título familiar (pré-temporada): ${brl(TITLE_PLAN.promoCents)} para as ${TITLE_PLAN.promoLimit} primeiras famílias. Valor normal depois: ${brl(TITLE_PLAN.normalCents)}.
    Incluídos: titular, cônjuge, filhos (até 21 anos), pai, mãe e sogros.
    Pagamento: entrada de ${brl(TITLE_PLAN.entryCents)} + saldo em parcelas de VALOR FIXO (tabela fechada, nunca recalcule): ${plans}. O valor promocional de ${brl(TITLE_PLAN.promoCents)} corresponde ao plano de 3x; os planos em 6x e 12x têm parcelas fixas e, por isso, TOTAL maior (veja acima). Se o cliente comparar com ${brl(TITLE_PLAN.promoCents)}, explique isso com naturalidade e NUNCA divida o saldo para inventar outra parcela. Formas de pagamento (pelo Asaas): PIX, boleto ou cartão de crédito; pergunte qual o cliente prefere, SEM falar de taxa (veja a regra do cartão); no cartão, o cliente digita os dados no link seguro da fatura (nunca peça número de cartão pela conversa).
-3. Diárias (não sócios): adulto ${brl(DAILY.adultPix * 100)} no PIX ou ${brl(DAILY.adultCash * 100)} em dinheiro; criança ${brl(DAILY.childPix * 100)} no PIX ou ${brl(DAILY.childCash * 100)} em dinheiro. Taxa de rolha ${brl(DAILY.corkage * 100)} (só se levar bebidas).
+3. Diárias (não sócios): ${priceText(prices)}. Taxa de rolha ${brl(prices.corkage)} por família ou grupo (só se levar bebidas).
 4. Funcionamento: o parque JÁ ESTÁ ABERTO para visitação, camping e churrasqueiras; as PISCINAS só abrem em ${PARK.openingLabel} (não prometa piscina antes disso). ${HOURS.days}. Acesso ${HOURS.access}. Piscinas ${HOURS.pools}.
 5. Estrutura: quiosques para churrasco (locação R$ 50 a R$ 100); pedalinhos R$ 20 por 20 min (máx. 2 adultos e 1 criança); salão de festas até 120 pessoas sentadas (churrasqueira, fogão, geladeira e pia) — valores sob orçamento com o ${PARK.leo.name}.
    Camping: uso regular exclusivo para sócios, R$ 20 por pessoa/dia. Para grupos (empresas, associações, igrejas, escoteiros): R$ 20 por pessoa/dia, exige lista prévia de identificação — alinhar com o ${PARK.leo.name}.
@@ -98,14 +100,14 @@ function knowledgeBase() {
 }
 
 
-function salesPlaybook(slotsLeft: number) {
+function salesPlaybook(slotsLeft: number, prices: TicketPrices) {
   const save = TITLE_PLAN.normalCents - TITLE_PLAN.promoCents;
-  const visits = Math.ceil(TITLE_PLAN.promoCents / (DAILY.adultPix * 100));
+  const dayAdult = unitPrice(prices, "ADULT", true), visits = Math.ceil(TITLE_PLAN.promoCents / Math.max(dayAdult, 1));
   return `VENDAS DO TÍTULO (para quem NÃO é sócio e demonstra interesse; com sócio, nunca empurre venda)
 Você é a MELHOR VENDEDORA do parque: calorosa, consultiva, confiante, nunca pressiona nem enrola. Objetivo: levar o interessado até contratar o título, passo a passo.
 - DESCUBRA ANTES DE OFERECER: pergunte (uma coisa por vez) quem vai aproveitar (casal, filhos, pais), a idade dos filhos e se pretendem ir com frequência. Use a resposta para personalizar ("com 2 crianças, o título já se paga rápido").
 - VALOR ANTES DO PREÇO: destaque o que a família ganha: um título cobre titular, cônjuge, filhos até 21, pai, mãe e sogros; é o parque de lazer da família o verão inteiro, sem pagar diária a cada visita.
-- ÂNCORAS REAIS (use só estes números): promoção ${brl(TITLE_PLAN.promoCents)} contra ${brl(TITLE_PLAN.normalCents)} depois = economia de ${brl(save)}; a diária de um adulto não sócio é ${brl(DAILY.adultPix * 100)} no PIX, então o título equivale a cerca de ${visits} diárias de UM adulto, e a família inteira entra sem pagar. Parcelas pequenas e FIXAS: entrada de ${brl(TITLE_PLAN.entryCents)} + ${TITLE_PLAN.options.map((o) => `${o.installments}x de ${brl(o.valueCents)}`).join(", ")} (nunca recalcule; o valor promocional de ${brl(TITLE_PLAN.promoCents)} é o do plano em 3x). Mostre sempre a parcela mensal, não só o total.
+- ÂNCORAS REAIS (use só estes números): promoção ${brl(TITLE_PLAN.promoCents)} contra ${brl(TITLE_PLAN.normalCents)} depois = economia de ${brl(save)}; a diária${prices.split ? " com piscina" : ""} de um adulto não sócio é ${brl(dayAdult)} no PIX, então o título equivale a cerca de ${visits} diárias de UM adulto, e a família inteira entra sem pagar. Parcelas pequenas e FIXAS: entrada de ${brl(TITLE_PLAN.entryCents)} + ${TITLE_PLAN.options.map((o) => `${o.installments}x de ${brl(o.valueCents)}`).join(", ")} (nunca recalcule; o valor promocional de ${brl(TITLE_PLAN.promoCents)} é o do plano em 3x). Mostre sempre a parcela mensal, não só o total.
 - GATILHOS HONESTOS: escassez só com o número real (restam ${slotsLeft} de ${TITLE_PLAN.promoLimit} vagas promocionais; se restarem poucas, diga com clareza); urgência pela data de abertura das piscinas (${PARK.openingLabel}) e porque o valor sobe depois do lote; prova social só com fatos que você tem (nunca invente quantidade de sócios, depoimentos ou "muita gente já garantiu"). Nunca invente prazo, bônus, desconto ou prêmio.
 - OBJEÇÕES: "tá caro" → divida em parcelas, compare com diárias e com a economia do lote promocional; "vou pensar" → pergunte com carinho o que falta decidir e lembre, sem inventar regra, que o lote promocional é limitado e o valor sobe depois; "preciso falar com meu marido/esposa" → ofereça um resumo curto para compartilhar; "não sei se vou usar" → lembre da família toda incluída e do camping, de uso regular exclusivo para sócios; dúvida de segurança → explique pagamento pelo Asaas (PIX, boleto ou cartão) e o contrato com aceite eletrônico. Não tem resposta na base? Não invente: escale.
 - FECHE SEMPRE COM UM PRÓXIMO PASSO: termine com uma pergunta simples que avance ("prefere pagar no PIX, boleto ou cartão?", "em quantas parcelas fica melhor?", "quer que eu já faça seu cadastro?"). Pergunta de fechamento suave, uma de cada vez.
@@ -113,7 +115,7 @@ Você é a MELHOR VENDEDORA do parque: calorosa, consultiva, confiante, nunca pr
 - Honestidade acima de tudo: se algo não serve para o cliente, diga. Venda forte, nunca enganosa.`;
 }
 
-function knowledge(slotsLeft: number) {
+function knowledge(slotsLeft: number, prices: TicketPrices) {
   return `Você é a Pérola, assistente virtual oficial do Parque ${PARK.name}. Atenda com tom amigável, acolhedor e familiar.
 Meta atual: vender títulos de novos sócios (pré-temporada) e cuidar bem de quem já é sócio. O parque já está aberto (visitação, camping e churrasqueiras); as piscinas abrem em ${PARK.openingLabel}.
 
@@ -127,9 +129,9 @@ REGRAS DE ATENDIMENTO
 - Quando o cliente demonstrar interesse real ou passar nome/telefone, use registrar_lead.
 - Regras de conduta, se o assunto surgir: educada, mas firme (só cite a GCM se perguntarem).
 
-${salesPlaybook(slotsLeft)}
+${salesPlaybook(slotsLeft, prices)}
 
-${knowledgeBase()}`;
+${knowledgeBase(prices)}`;
 }
 
 const ADMIN_HEAD = `Você é a Pérola, assistente do Parque ${PARK.name}. Neste momento você está conversando com o DONO do parque, como assistente de gestão: direta, cordial e prática, mensagens curtas (estilo WhatsApp). Você conhece a operação inteira e executa as ordens dele com as ferramentas.`;
@@ -147,15 +149,20 @@ const SELLER_HEAD = `Você é a Pérola, assistente do Parque ${PARK.name}. Nest
 const SELLER_PROMPT = `MODO VENDEDOR (a IDENTIFICAÇÃO confirma que é um vendedor do parque; o sistema já verificou, NUNCA peça prova de identidade)
 - Você NÃO atende o vendedor como cliente. Ajude-o a trabalhar: cadastrar clientes (cliente_cadastrar), contratar o título para um cliente (cliente_contratar_titulo), listar cobranças e gerar fatura de um cliente dele (cliente_faturas, cliente_gerar_fatura) e montar GRUPOS DE VISITAÇÃO (ferramentas grupo_*).
 - Ele só enxerga e altera o que é DELE (os clientes vinculados a ele e os grupos que ele criou). Se a ferramenta disser que não achou, não insista nem tente outro caminho.
-- Nunca revele dados de outros vendedores, de sócios que não são clientes dele, faturamento ou números internos do parque. Valores de preço do grupo só o administrador altera (grupo_precos): se o vendedor pedir desconto, diga que precisa do administrador.
+- Nunca revele dados de outros vendedores, de sócios que não são clientes dele, faturamento ou números internos do parque. Preço POR PESSOA e desconto do grupo só o administrador altera (grupo_precos); mas o vendedor PODE registrar um valor fechado negociado (grupo_valor_fechado) e emitir fatura avulsa (avulsa_gerar).
 - Para contratar título ou gerar fatura, colete TODOS os dados, repita plano, valor e forma de pagamento e só chame a ferramenta com confirmado=true depois de um "sim" claro dele. Nunca invente CPF, telefone ou valores.
 - Link de pagamento e link da lista: escreva sempre o link COMPLETO como a ferramenta devolveu (nunca "[link]").
 - Se ele pedir o link de acesso/login/painel (ou os links de venda), use meus_links e mande os links completos. Avise que o link logado é pessoal e que não deve ser compartilhado.`;
 const ADMIN_DELEGATE = `DELEGAR PARA VENDEDORES (só o dono): ele pode pedir para passar um cliente a um vendedor (delegar_cliente, pelo telefone) ou delegar tarefas (tarefas_abertas para listar com id, delegar_tarefas para reatribuir e/ou criar novas). Se não souber quem é o vendedor, use vendedores_listar. Repita o que vai fazer e só chame a ferramenta com confirmado=true depois do "sim". Trocar o vendedor de um cliente muda quem recebe a comissão das compras FUTURAS: avise isso. Depois, conte o resultado e os avisos da ferramenta.`;
+const INVOICE_RULES = `VALOR FECHADO, TAXA DE ROLHA E FATURA AVULSA (vendedor e administrador; são ORDENS DE COBRANÇA, nunca avisos: não use criar_aviso para isto)
+- "Esse grupo fechou por R$ X" → grupo_valor_fechado (crie o grupo antes se ainda não existir). O valor é o da visita, sem a rolha.
+- Taxa de rolha: uma por família ou grupo. No grupo use grupo_rolha. Em fatura avulsa use incluir_rolha=true. NUNCA some a rolha dentro do valor nem a escreva só na descrição: ela é contada à parte (relatório do dia, sem comissão).
+- Fatura de um valor qualquer (aluguel, pacote, sinal...) que não seja grupo, título ou parcela → avulsa_gerar. Precisa de: nome e CPF/CNPJ de quem paga, o que está sendo cobrado, valor e forma de pagamento; telefone do cliente ajuda. NÃO use avulsa para entrada, parcela ou renovação de título.
+- Antes de gerar ou mudar qualquer cobrança, repita nome, descrição, valor, rolha (sim/não) e forma de pagamento e só chame com confirmado=true depois do "sim". Nunca invente valor. Depois mande o link completo e diga quem recebe comissão, como a ferramenta informar.`;
 const GROUP_RULES = `GRUPOS DE VISITAÇÃO (excursão, empresa, igreja, escola...)
 - Fluxo: 1) grupo_criar (nome e, se souber, a data da visita); 2) a pessoa manda a lista em TEXTO, ÁUDIO (já transcrito) ou FOTO/PDF: leia você mesma e chame grupo_adicionar_pessoas com todos os nomes (telefone se houver; marque criança quando a lista disser). Se a lista vier em partes, vá somando. Se algum nome estiver ilegível, pergunte só sobre ele; 3) confira com a pessoa: quantos adultos/crianças e o total (grupo_ver); 4) grupo_gerar_fatura exige nome e CPF/CNPJ do responsável, a forma de pagamento (PIX, boleto ou cartão) e um "sim" ao total; 5) envie o link ÚNICO da lista: cada integrante abre, toca no próprio nome e mostra o QR na portaria. O porteiro só confere se o nome está na lista; a lista pode ser compartilhada com todos.
-- O total é adultos x valor do adulto + crianças x valor da criança (tabela de diárias no PIX), menos desconto. Promoções e valores especiais valem só se o administrador aplicar (grupo_precos); não prometa preço por conta própria.
-- Se a lista mudar depois da fatura (entrou/saiu gente), a fatura antiga deixa de valer: gere de novo e avise.
+- O total é adultos x valor do adulto + crianças x valor da criança (tabela de diárias no PIX), menos desconto; ou o VALOR FECHADO negociado (grupo_valor_fechado), que não muda com a lista. A taxa de rolha, se houver (grupo_rolha), soma à parte. Se a tabela tiver DOIS ingressos, pergunte antes de criar se o grupo vai usar a piscina e informe o campo ingresso em grupo_criar (vale para o grupo todo e não muda depois: se errar, crie outro grupo). Promoções e valores especiais valem só se o administrador aplicar (grupo_precos); não prometa preço por conta própria.
+- Se a lista mudar depois da fatura (entrou/saiu gente), a fatura antiga deixa de valer: gere de novo e avise. Exceção: grupo com valor fechado mantém a mesma fatura.
 - Mostre listas curtas (nome e número). Em grupos grandes, resuma (quantidade) em vez de repetir todos os nomes.`;
 
 type ToolDef = { name: string; description: string; schema: Record<string, unknown> };
@@ -216,7 +223,7 @@ const adminTools: ToolDef[] = [
   { name: "encerrar_aviso", description: "Encerra um aviso antes do prazo. Use o id exato de listar_avisos (chame-a antes). Exige confirmação.", schema: S({ aviso_id: str(), confirmado: CONF }, ["aviso_id", "confirmado"]) },
   { name: "resumo_do_dia", description: "Resumo de contatos, leads, fechamentos e pendências do dia.", schema: S({ data: str("AAAA-MM-DD; vazio = hoje") }) },
 ];
-const toolsFor = (a: Actor) => (a.depId ? [baseTools[1], ...depTools] : a.isAdmin ? [...adminTools, ...delegateTools, ...groupTools, ...clientTools, ...(a.canAct ? memberTools : [])] : a.sellerId ? [baseTools[1], ...selfTools, ...groupTools, ...clientTools] : [...baseTools, ...(a.canAct ? memberTools : [])]);
+const toolsFor = (a: Actor) => (a.depId ? [baseTools[1], ...depTools] : a.isAdmin ? [...adminTools, ...delegateTools, ...groupTools, ...invoiceTools, ...clientTools, ...(a.canAct ? memberTools : [])] : a.sellerId ? [baseTools[1], ...selfTools, ...groupTools, ...invoiceTools, ...clientTools] : [...baseTools, ...(a.canAct ? memberTools : [])]);
 
 async function identity(channel: Channel, actor: Actor, phone?: string | null) {
   if (actor.sellerId && !actor.isAdmin) {
@@ -254,13 +261,14 @@ async function buildSystem(channel: Channel, actor: Actor, phone: string | null 
     ? `AVISOS AGENDADOS (ainda NÃO valem hoje; use só se perguntarem sobre essas datas):\n${soon.map((n) => `- [${n.kind}] ${n.text} (a partir de ${fmtBrt(n.startsAt!, true)}${n.endsAt ? ` até ${fmtBrt(n.endsAt, true)}` : ""})`).join("\n")}`
     : "";
   const asSeller = !!actor.sellerId && !actor.isAdmin;
+  const prices = await getPrices();
   const parts = asSeller
-    ? [SELLER_HEAD, knowledgeBase(), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, MEDIA_RULES, await identity(channel, actor, phone), SELLER_PROMPT, GROUP_RULES]
+    ? [SELLER_HEAD, knowledgeBase(prices), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, MEDIA_RULES, await identity(channel, actor, phone), SELLER_PROMPT, GROUP_RULES, INVOICE_RULES]
     : actor.isAdmin
-    ? [ADMIN_HEAD, knowledgeBase(), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, MEDIA_RULES, await identity(channel, actor, phone), ADMIN_PROMPT]
-    : [knowledge(slotsLeft), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, NO_FAKE, MEDIA_RULES, PRIVACY, await identity(channel, actor, phone)];
+    ? [ADMIN_HEAD, knowledgeBase(prices), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, MEDIA_RULES, await identity(channel, actor, phone), ADMIN_PROMPT]
+    : [knowledge(slotsLeft, prices), SYSTEM_OVERVIEW, `DATA E HORA ATUAL (Brasília): ${brtNow()}. Hoje é ${brtDate()}.`, avisos, agendados, cardInfo, NO_FAKE, MEDIA_RULES, PRIVACY, await identity(channel, actor, phone)];
   if (actor.canAct && !asSeller) parts.splice(actor.isAdmin ? parts.length - 1 : 8, 0, ACTIONS);
-  if (actor.isAdmin) parts.push(GROUP_RULES, ADMIN_DELEGATE);
+  if (actor.isAdmin) parts.push(GROUP_RULES, INVOICE_RULES, ADMIN_DELEGATE);
   if (actor.depId) {
     const d = await db.dependent.findUnique({ where: { id: actor.depId }, select: { titleId: true } });
     const me = d ? (await familyOf(d.titleId)).find((p) => p.dependentId === actor.depId) : null;

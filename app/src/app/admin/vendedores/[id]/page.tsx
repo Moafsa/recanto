@@ -9,7 +9,7 @@ import { PERIODS, STAGES, emptyStat, periodStart, sellerStats } from "@/lib/sell
 import { Chip, PageHeader } from "../../ui";
 
 export const dynamic = "force-dynamic";
-const KIND: Record<string, string> = { TITLE: "Título", RENEWAL: "Renovação", DAILY: "Diária" };
+const KIND: Record<string, string> = { TITLE: "Título", RENEWAL: "Renovação", DAILY: "Diária", EXTRA: "Avulsa" };
 const ST: Record<string, string> = { PENDING: "A pagar", PAYING: "Em repasse", PAID: "Pago", CANCELLED: "Cancelada", REVERSED: "Estornada" };
 const tone = (s: string) => (s === "WON" ? "ok" : s === "LOST" ? "bad" : s === "NEGOTIATING" ? "warn" : undefined) as "ok" | "bad" | "warn" | undefined;
 
@@ -27,7 +27,7 @@ export default async function VendedorDetalhe({ params, searchParams }: { params
   const st = stats.get(id) ?? emptyStat(), won = st.byStage.WON ?? 0;
   const kpis: [string, string, string][] = [
     ["Leads vinculados", String(st.leads), `${st.clients} cliente(s) com cadastro`], ["Conversão", st.leads ? `${Math.round((won / st.leads) * 100)}%` : "—", `${won} fechado(s)`],
-    ["Títulos vendidos", String(st.titles), brl(st.titlesBase)], ["Renovações", String(st.renewals), brl(st.renewalsBase)], ["Diárias", String(st.dailies), brl(st.dailiesBase)],
+    ["Títulos vendidos", String(st.titles), brl(st.titlesBase)], ["Renovações", String(st.renewals), brl(st.renewalsBase)], ["Diárias", String(st.dailies), brl(st.dailiesBase)], ["Faturas avulsas", String(st.extras), brl(st.extrasBase)],
     ["Comissão no período", brl(st.commission), `a pagar ${brl(st.pending)} · pago ${brl(st.paid)} (total)`],
   ];
   return (

@@ -7,6 +7,7 @@ import { totals } from "@/lib/groups";
 import { fmtBrt } from "@/lib/time";
 import { Chip, Empty, PageHeader } from "../ui";
 import { NewGroup } from "./group-ui";
+import { getPrices } from "@/lib/tickets";
 
 export const dynamic = "force-dynamic";
 export const ST: Record<string, [string, "ok" | "warn" | "bad" | undefined]> = { OPEN: ["Montando lista", undefined], INVOICED: ["Fatura gerada", "warn"], PAID: ["Pago", "ok"], CANCELLED: ["Cancelado", "bad"] };
@@ -17,7 +18,7 @@ export default async function Grupos() {
   const sellers = await db.seller.findMany({ where: { id: { in: gs.map((g) => g.sellerId).filter(Boolean) as string[] } }, select: { id: true, name: true } });
   return (
     <>
-      <PageHeader title="Grupos de visitação" sub="Excursões, empresas e igrejas: lista de pessoas, fatura única e QR de entrada. A Pérola monta tudo pelo WhatsApp." actions={<NewGroup />} />
+      <PageHeader title="Grupos de visitação" sub="Excursões, empresas e igrejas: lista de pessoas, fatura única e QR de entrada. A Pérola monta tudo pelo WhatsApp." actions={<NewGroup split={(await getPrices()).split} />} />
       <div className="a-card overflow-hidden">
         {gs.length === 0 ? <Empty icon={<UsersRound size={20} />} title="Nenhum grupo ainda" hint="O vendedor ou o administrador pode criar pelo WhatsApp (Pérola) ou aqui." /> : (
           <div className="overflow-x-auto"><table className="w-full text-[13px]"><thead><tr className="a-faint text-left text-xs"><th className="p-3">Grupo</th><th className="p-3">Visita</th><th className="p-3">Vendedor</th><th className="p-3 text-right">Pessoas</th><th className="p-3 text-right">Entraram</th><th className="p-3 text-right">Total</th><th className="p-3">Situação</th></tr></thead>

@@ -26,6 +26,9 @@ export default async function Cobrancas({ searchParams }: { searchParams: Promis
     db.payment.aggregate({ where: { status: "PENDING" }, _sum: { valueCents: true }, _count: true }),
     db.payment.aggregate({ where: { status: "OVERDUE" }, _sum: { valueCents: true }, _count: true }),
   ]);
+  const extras = await db.extraInvoice.findMany({ orderBy: { createdAt: "desc" }, take: 100 });
+  const who = new Map((await db.user.findMany({ where: { id: { in: extras.map((x) => x.createdById).filter(Boolean) as string[] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  const sellerName = new Map((await db.seller.findMany({ select: { id: true, name: true } })).map((x) => [x.id, x.name]));
   const kpis = [
     { l: "Recebido no mês", v: brl(recMonth._sum.valueCents ?? 0), n: `${recMonth._count} pagamento${recMonth._count === 1 ? "" : "s"}` },
     { l: "A receber", v: brl(pend._sum.valueCents ?? 0), n: `${pend._count} parcela${pend._count === 1 ? "" : "s"} a vencer` },
@@ -34,7 +37,7 @@ export default async function Cobrancas({ searchParams }: { searchParams: Promis
   const href = (k: string) => `/admin/cobrancas?s=${k}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
   return (
     <>
-      <PageHeader title="Cobranças" sub="Entradas e parcelas dos títulos, geradas pelo Asaas ou lançadas manualmente."
+      <PageHeader title="Cobranças" sub="Entradas e parcelas dos títulos e faturas avulsas."
         actions={<a href="/api/admin/export?tipo=pagamentos" className="a-btn">Exportar planilha</a>} />
       <div className="grid gap-4 sm:grid-cols-3">{kpis.map((k) => (
         <div key={k.l} className="a-card p-5"><div className="a-h">{k.l}</div><div className="num mt-2 text-[26px] font-extrabold leading-none" style={{ color: k.bad ? "var(--bad)" : undefined }}>{k.v}</div><div className="a-faint mt-1.5 text-xs">{k.n}</div></div>))}</div>
@@ -71,6 +74,16 @@ export default async function Cobrancas({ searchParams }: { searchParams: Promis
             </table>
           </div>
         )}
+      </div>
+      <h2 className="a-h mb-3 mt-8">Faturas avulsas (últimas 100)</h2>
+      <div className="a-card overflow-x-auto">
+        {extras.length === 0 ? <p className="a-muted px-5 py-6 text-[13px]">Nenhuma ainda. O vendedor ou o administrador cria pela Pérola.</p> : (
+          <table className="w-full min-w-[860px]"><thead><tr>{["Criada", "Quem paga", "Descrição", "Valor", "Rolha", "Criada por", "Comissão para", "Situação", ""].map((h) => <th key={h} className="a-th">{h}</th>)}</tr></thead>
+            <tbody>{extras.map((x) => (
+              <tr key={x.id} className="a-tr"><td className="a-td num">{fmtBrt(x.createdAt)}</td><td className="a-td font-semibold">{x.name}</td><td className="a-td">{x.description}</td><td className="a-td num font-bold">{brl(x.invoiceCents)}</td><td className="a-td num">{x.corkageCents ? brl(x.corkageCents) : "—"}</td>
+                <td className="a-td a-muted">{(x.createdById && who.get(x.createdById)) || "—"}</td><td className="a-td a-muted">{(x.sellerId && sellerName.get(x.sellerId)) || "—"}</td>
+                <td className="a-td"><Chip tone={x.status === "PAID" ? "ok" : x.status === "OPEN" ? "warn" : undefined}>{x.status === "PAID" ? "Paga" : x.status === "OPEN" ? "Em aberto" : "Cancelada"}</Chip></td>
+                <td className="a-td">{x.status === "OPEN" && <a href={x.invoiceUrl} target="_blank" rel="noopener" className="a-icon-btn" aria-label="Abrir fatura" title="Abrir fatura"><ExternalLink size={15} /></a>}</td></tr>))}</tbody></table>)}
       </div>
       {rows.length === 400 && <p className="a-faint mt-3 text-xs">Mostrando as 400 primeiras. Use a busca ou a exportação para ver tudo.</p>}
     </>

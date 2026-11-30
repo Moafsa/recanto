@@ -12,16 +12,16 @@ const secret = () => process.env.SESSION_SECRET || "dev-secret-change-me-dev-sec
 const b64 = (s: string) => Buffer.from(s).toString("base64url");
 const sign = (s: string) => createHmac("sha256", secret()).update("portaria:" + s).digest("base64url").slice(0, 22);
 
-/** Credencial estável da pessoa: "T:<titleId>" (titular) ou "D:<dependentId>" (dependente), assinada. */
-export function makeToken(kind: "T" | "D" | "G", id: string) { const p = `${kind}:${id}`; return `${b64(p)}.${sign(p)}`; }
-export function parseToken(token: string): { kind: "T" | "D" | "G"; id: string } | null {
+/** Credencial estável da pessoa: "T:<titleId>" (titular), "D:<dependentId>" (dependente), "G:<integrante de grupo>" ou "P:<ingresso do dia>", assinada. */
+export function makeToken(kind: "T" | "D" | "G" | "P", id: string) { const p = `${kind}:${id}`; return `${b64(p)}.${sign(p)}`; }
+export function parseToken(token: string): { kind: "T" | "D" | "G" | "P"; id: string } | null {
   const [a, sig] = (token || "").trim().split(".");
   if (!a || !sig) return null;
   let p = ""; try { p = Buffer.from(a, "base64url").toString("utf8"); } catch { return null; }
   const want = sign(p);
   if (want.length !== sig.length || !timingSafeEqual(Buffer.from(want), Buffer.from(sig))) return null;
-  const m = /^([TDG]):([\w-]+)$/.exec(p);
-  return m ? { kind: m[1] as "T" | "D" | "G", id: m[2] } : null;
+  const m = /^([TDGP]):([\w-]+)$/.exec(p);
+  return m ? { kind: m[1] as "T" | "D" | "G" | "P", id: m[2] } : null;
 }
 export async function credentialUrl(token: string) {
   return `${((await getConfig("APP_URL")) || "https://recantodalagoa.com.br").replace(/\/$/, "")}/portaria?c=${token}`;
@@ -94,7 +94,7 @@ async function groupPerson(memberId: string): Promise<(Person & { _group: { id: 
   if (todayIn) warn.push(`Já entrou hoje às ${todayIn.toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" })}`);
   const inside = g.members.filter((x) => x.enteredAt && x.enteredAt >= since).length;
   return {
-    token: makeToken("G", m.id), kind: "MEMBER", titleId: g.id, dependentId: m.id, name: m.name, relation: `${m.kind === "CHILD" ? "Criança" : "Adulto"} · grupo (${inside}/${g.members.length} entraram)`, age: null,
+    token: makeToken("G", m.id), kind: "MEMBER", titleId: g.id, dependentId: m.id, name: m.name, relation: `${m.kind === "CHILD" ? "Criança" : "Adulto"} · grupo (${inside}/${g.members.length} entraram)${g.corkageCents ? " · rolha na fatura do grupo" : ""}`, age: null,
     titleCode: "GRUPO", titleStatus: "ACTIVE", validUntil: null, level: denied.length ? "denied" : warn.length ? "warn" : "ok", reasons: [...denied, ...warn], lastToday: todayIn?.toISOString() ?? null,
     photoKind: "USER", photoId: m.id, photoV: null, birth: null, cpfMasked: null, holderName: g.name, holderPhone: m.phone, _group: { id: g.id, cancelled: g.status === "CANCELLED" },
   };
@@ -103,7 +103,7 @@ async function groupPerson(memberId: string): Promise<(Person & { _group: { id: 
 /** Credencial lida (QR) → família inteira do título, com a pessoa lida em destaque. */
 export async function lookupToken(token: string) {
   const p = parseToken(token);
-  if (!p) return null;
+  if (!p || p.kind === "P") return null; // ingresso de visitante é conferido na tela da piscina
   if (p.kind === "G") { const gp = await groupPerson(p.id); if (!gp) return null; const { _group, ...person } = gp; void _group; return { scannedId: gp.dependentId, family: [person] }; }
   let titleId: string | null = null, dependentId: string | null = null;
   if (p.kind === "T") titleId = p.id;
@@ -132,6 +132,7 @@ export type EntryInput = { token: string; override?: boolean; reason?: string; m
 export async function registerEntry(inp: EntryInput, staffId: string) {
   const p = parseToken(inp.token);
   if (!p) return { ok: false as const, error: "Credencial inválida" };
+  if (p.kind === "P") return { ok: false as const, error: "Ingresso de visitante: a entrada já foi registrada na venda" };
   if (p.kind === "G") {
     const gp = await groupPerson(p.id);
     if (!gp) return { ok: false as const, error: "Pessoa não encontrada no grupo (talvez tenha sido removida da lista)" };

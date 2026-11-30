@@ -12,7 +12,7 @@ import { Sellers, type SellerRow, type PayoutRow } from "./sellers-ui";
 
 export const dynamic = "force-dynamic";
 const SHORT: Record<string, string> = { CONTACTED: "Contato", NEGOTIATING: "Negoc.", NEW: "Novos", WON: "Fech.", LOST: "Perd." };
-const KIND: Record<string, string> = { TITLE: "Título", RENEWAL: "Renovação", DAILY: "Diária" };
+const KIND: Record<string, string> = { TITLE: "Título", RENEWAL: "Renovação", DAILY: "Diária", EXTRA: "Avulsa" };
 const ST: Record<string, [string, "ok" | "warn" | "bad" | undefined]> = {
   PENDING: ["A pagar", "warn"], PAYING: ["Em repasse", "warn"], PAID: ["Pago", "ok"], CANCELLED: ["Cancelada", undefined], REVERSED: ["Estornada após pago", "bad"],
 };

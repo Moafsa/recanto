@@ -14,9 +14,9 @@ export function periodStart(p: string): Date | null {
 
 export type SellerStat = {
   leads: number; byStage: Record<string, number>; clients: number;
-  titles: number; titlesBase: number; renewals: number; renewalsBase: number; dailies: number; dailiesBase: number; commission: number; pending: number; paid: number;
+  titles: number; titlesBase: number; renewals: number; renewalsBase: number; dailies: number; dailiesBase: number; extras: number; extrasBase: number; commission: number; pending: number; paid: number;
 };
-const blank = (): SellerStat => ({ leads: 0, byStage: {}, clients: 0, titles: 0, titlesBase: 0, renewals: 0, renewalsBase: 0, dailies: 0, dailiesBase: 0, commission: 0, pending: 0, paid: 0 });
+const blank = (): SellerStat => ({ leads: 0, byStage: {}, clients: 0, titles: 0, titlesBase: 0, renewals: 0, renewalsBase: 0, dailies: 0, dailiesBase: 0, extras: 0, extrasBase: 0, commission: 0, pending: 0, paid: 0 });
 
 /** Estatísticas por vendedor (todos, ou só `onlyId`). */
 export async function sellerStats(start: Date | null, onlyId?: string) {
@@ -33,7 +33,7 @@ export async function sellerStats(start: Date | null, onlyId?: string) {
   for (const r of clients) if (r.sellerId) get(r.sellerId).clients = r._count;
   for (const r of comm) {
     const s = get(r.sellerId), n = r._count, base = r._sum.baseCents ?? 0, amt = r._sum.amountCents ?? 0;
-    if (r.kind === "TITLE") { s.titles += n; s.titlesBase += base; } else if (r.kind === "RENEWAL") { s.renewals += n; s.renewalsBase += base; } else { s.dailies += n; s.dailiesBase += base; }
+    if (r.kind === "TITLE") { s.titles += n; s.titlesBase += base; } else if (r.kind === "RENEWAL") { s.renewals += n; s.renewalsBase += base; } else if (r.kind === "EXTRA") { s.extras += n; s.extrasBase += base; } else { s.dailies += n; s.dailiesBase += base; }
     s.commission += amt;
   }
   for (const r of all) { const s = get(r.sellerId), a = r._sum.amountCents ?? 0; if (r.status === "PENDING" || r.status === "PAYING") s.pending += a; else if (r.status === "PAID") s.paid += a; }

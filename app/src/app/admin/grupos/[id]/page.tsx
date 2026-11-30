@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { requirePage } from "@/lib/session";
 import { brl } from "@/lib/park";
 import { groupUrl, totals } from "@/lib/groups";
+import { getPrices } from "@/lib/tickets";
 import { Chip, PageHeader } from "../../ui";
 import { ST } from "../page";
 import { GroupTools, RemoveMember } from "../group-ui";
@@ -20,14 +21,14 @@ export default async function GrupoDetalhe({ params }: { params: Promise<{ id: s
   const fmt = (c: number) => (c / 100).toFixed(2).replace(".", ",");
   return (
     <>
-      <PageHeader title={g.name} sub={<>{g.visitDate ? `Visita em ${g.visitDate.split("-").reverse().join("/")} · ` : ""}{seller ? `Vendedor: ${seller.name} · ` : ""}<Chip tone={ST[g.status]?.[1]}>{ST[g.status]?.[0]}</Chip></>}
+      <PageHeader title={g.name} sub={<>{g.visitDate ? `Visita em ${g.visitDate.split("-").reverse().join("/")} · ` : ""}{seller ? `Vendedor: ${seller.name} · ` : ""}{g.pool ? "Com piscina · " : "Somente parque · "}<Chip tone={ST[g.status]?.[1]}>{ST[g.status]?.[0]}</Chip></>}
         actions={<Link href="/admin/grupos" className="a-btn print:hidden">Todos os grupos</Link>} />
       <div className="mb-4 grid gap-4 sm:grid-cols-4 print:hidden">
-        {[["Adultos", String(t.adults)], ["Crianças", String(t.children)], ["Total", brl(t.totalCents)], ["Entraram", `${g.members.filter((m) => m.enteredAt).length} de ${g.members.length}`]].map(([l, v]) => (
+        {[["Adultos", String(t.adults)], ["Crianças", String(t.children)], [g.fixedCents != null ? "Total (valor fechado)" : "Total", `${brl(t.totalCents)}${t.corkageCents ? " c/ rolha" : ""}`], ["Entraram", `${g.members.filter((m) => m.enteredAt).length} de ${g.members.length}`]].map(([l, v]) => (
           <div key={l} className="a-card p-4"><div className="a-h">{l}</div><div className="num mt-1.5 text-[22px] font-extrabold leading-none">{v}</div></div>))}
       </div>
       {g.invoiceUrl && <div className="a-card mb-4 p-4 text-[13px] print:hidden">Fatura: <a className="underline" href={g.invoiceUrl} target="_blank" rel="noreferrer">{g.invoiceUrl}</a> · {g.invoiceCents ? brl(g.invoiceCents) : ""} {g.status === "PAID" ? "(paga)" : "(em aberto)"}</div>}
-      <GroupTools id={g.id} name={g.name} visitDate={g.visitDate ?? ""} note={g.note ?? ""} adult={fmt(g.adultCents)} child={fmt(g.childCents)} discount={fmt(g.discountCents)} status={g.status} link={await groupUrl(g.token)} isAdmin={me?.role === "ADMIN"} />
+      <GroupTools id={g.id} name={g.name} visitDate={g.visitDate ?? ""} note={g.note ?? ""} adult={fmt(g.adultCents)} child={fmt(g.childCents)} discount={fmt(g.discountCents)} fixed={g.fixedCents == null ? "" : fmt(g.fixedCents)} corkage={g.corkageCents > 0} corkagePrice={brl(g.corkageCents || (await getPrices()).corkage)} status={g.status} link={await groupUrl(g.token)} isAdmin={me?.role === "ADMIN"} />
       <h2 className="a-h mb-3 mt-6">Lista de pessoas ({g.members.length})</h2>
       <div className="a-card overflow-x-auto"><table className="w-full text-[13px]"><thead><tr className="a-faint text-left text-xs"><th className="p-3">#</th><th className="p-3">Nome</th><th className="p-3">Telefone</th><th className="p-3">Tipo</th><th className="p-3">Entrada</th><th className="p-3" /></tr></thead>
         <tbody>{g.members.map((m, i) => (<tr key={m.id} className="border-t" style={{ borderColor: "var(--line)" }}><td className="p-3">{i + 1}</td><td className="p-3 font-semibold">{m.name}</td><td className="p-3">{fmtPhone(m.phone)}</td><td className="p-3">{m.kind === "CHILD" ? "Criança" : "Adulto"}</td>

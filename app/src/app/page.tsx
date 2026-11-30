@@ -3,9 +3,14 @@ import Hero from "@/components/Hero";
 import SmoothScroll from "@/components/SmoothScroll";
 import { Gallery, HorizontalReel, LagoaBand } from "@/components/Gallery";
 import ChatWidget from "@/components/ChatWidget";
+import { getPrices } from "@/lib/tickets";
 import { Marquee, Manifesto, Attractions, Stats, Membership, Hours, Location, FAQ, LeadForm, Footer } from "@/components/Sections";
 
-export default function Home() {
+// os preços dos ingressos são editáveis no painel: a página é montada a cada acesso
+export const dynamic = "force-dynamic";
+
+export default async function Home() {
+  const prices = await getPrices();
   return (
     <main>
       <SmoothScroll />
@@ -16,12 +21,12 @@ export default function Home() {
       <Attractions />
       <HorizontalReel />
       <Stats />
-      <Membership />
+      <Membership prices={prices} />
       <Gallery />
       <Hours />
       <LagoaBand />
       <Location />
-      <FAQ />
+      <FAQ prices={prices} />
       <LeadForm />
       <Footer />
       <ChatWidget />

@@ -5,7 +5,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { pick } from "@/lib/photos";
 import { Waves, Ship, Tent, Flame, PartyPopper, Trees, Clock, ShieldCheck, Plus, Minus, Navigation, Camera, Phone, Check, Users, Baby, Sparkles, MapPin } from "lucide-react";
 import { Counter, Eyebrow, Reveal, ScrollFill, SplitWords, TiltCard, Magnetic, ease } from "./ui";
-import { PARK, TITLE_PLAN, DAILY, HOURS, brl } from "@/lib/park";
+import { PARK, TITLE_PLAN, HOURS, brl } from "@/lib/park";
+import { unitPrice, type TicketPrices } from "@/lib/ticket-prices";
 
 /* ───────── faixa rolante ───────── */
 export function Marquee() {
@@ -98,14 +99,15 @@ export function Stats() {
 }
 
 /* ───────── título de sócio + calculadora ───────── */
-export function Membership() {
+export function Membership({ prices }: { prices: TicketPrices }) {
   const [inst, setInst] = useState<3 | 6 | 12>(3);
   const [adults, setAdults] = useState(2);
   const [kids, setKids] = useState(2);
   const opt = TITLE_PLAN.options.find((o) => o.installments === inst)!;
   const total = TITLE_PLAN.entryCents + opt.installments * opt.valueCents;
-  const perVisit = adults * DAILY.adultPix + kids * DAILY.childPix;
-  const breakeven = Math.max(1, Math.ceil(TITLE_PLAN.promoCents / 100 / Math.max(perVisit, 1)));
+  const dayAdult = unitPrice(prices, "ADULT", true), dayChild = unitPrice(prices, "CHILD", true);
+  const perVisit = adults * dayAdult + kids * dayChild;
+  const breakeven = Math.max(1, Math.ceil(TITLE_PLAN.promoCents / Math.max(perVisit, 1)));
 
   return (
     <section id="socio" className="relative overflow-hidden bg-gradient-to-b from-ink via-deep to-ink py-32">
@@ -181,12 +183,12 @@ export function Membership() {
               </div>
               <div className="mt-8 rounded-2xl bg-black/25 p-6">
                 <div className="text-sm text-cream/60">Uma visita sem título (PIX)</div>
-                <div className="font-display text-5xl font-light">{brl(perVisit * 100)}</div>
+                <div className="font-display text-5xl font-light">{brl(perVisit)}</div>
                 <div className="mt-5 text-sm text-cream/60">O título de {brl(TITLE_PLAN.promoCents)} se paga em</div>
                 <div className="text-gradient font-display text-6xl font-light leading-none">
                   {breakeven} <span className="text-2xl">{breakeven === 1 ? "visita" : "visitas"}</span>
                 </div>
-                <p className="mt-4 text-xs leading-relaxed text-cream/45">Cálculo com diária de {brl(DAILY.adultPix * 100)} (adulto) e {brl(DAILY.childPix * 100)} (criança) no PIX. Sócios também têm acesso ao camping (R$ 20 por pessoa/dia).</p>
+                <p className="mt-4 text-xs leading-relaxed text-cream/45">Cálculo com diária{prices.split ? " com piscina" : ""} de {brl(dayAdult)} (adulto) e {brl(dayChild)} (criança) no PIX. Sócios também têm acesso ao camping (R$ 20 por pessoa/dia).</p>
               </div>
             </div>
           </Reveal>
@@ -194,12 +196,17 @@ export function Membership() {
 
         {/* diárias */}
         <Reveal delay={0.1} className="mt-6">
-          <div className="grid gap-4 rounded-[2rem] border border-white/10 bg-white/[.03] p-6 sm:grid-cols-4 sm:p-8">
-            <div className="sm:col-span-1"><div className="text-[11px] font-semibold uppercase tracking-[0.25em] text-aqua">Não é sócio?</div><div className="mt-1 font-display text-2xl">Diária avulsa</div></div>
-            {[["Adulto", DAILY.adultPix, DAILY.adultCash], ["Criança", DAILY.childPix, DAILY.childCash]].map(([l, p, c]) => (
-              <div key={String(l)}><div className="text-sm text-cream/55">{l}</div><div className="font-display text-3xl">{brl(Number(p) * 100)} <span className="text-xs text-cream/50">PIX</span></div><div className="text-sm text-cream/60">{brl(Number(c) * 100)} em dinheiro</div></div>
+          <div className="grid gap-4 rounded-[2rem] border border-white/10 bg-white/[.03] p-6 sm:p-8">
+            {(prices.split ? [{ pool: false, title: "Só o parque", sub: "Sem piscina" }, { pool: true, title: "Parque + Piscina", sub: "Acesso completo" }] : [{ pool: true, title: "Diária avulsa", sub: "" }]).map((t) => (
+              <div key={t.title} className="grid gap-4 sm:grid-cols-4">
+                <div><div className="text-[11px] font-semibold uppercase tracking-[0.25em] text-aqua">Não é sócio?</div><div className="mt-1 font-display text-2xl">{t.title}</div>{t.sub && <div className="text-xs text-cream/50">{t.sub}</div>}</div>
+                {(["ADULT", "CHILD"] as const).map((k) => (
+                  <div key={k}><div className="text-sm text-cream/55">{k === "ADULT" ? "Adulto" : "Criança"}</div><div className="font-display text-3xl">{brl(unitPrice(prices, k, t.pool))} <span className="text-xs text-cream/50">PIX</span></div><div className="text-sm text-cream/60">{brl(unitPrice(prices, k, t.pool, "DINHEIRO"))} em dinheiro</div></div>
+                ))}
+                {t.pool && <div><div className="text-sm text-cream/55">Taxa de rolha</div><div className="font-display text-3xl">{brl(prices.corkage)}</div><div className="text-xs text-cream/50">por família ou grupo, só se levar suas bebidas</div></div>}
+              </div>
             ))}
-            <div><div className="text-sm text-cream/55">Taxa de rolha</div><div className="font-display text-3xl">{brl(DAILY.corkage * 100)}</div><div className="text-xs text-cream/50">só se levar suas bebidas</div></div>
+            {prices.split && <p className="text-xs leading-relaxed text-cream/50">Valores por pessoa, por dia. Quiosques com churrasqueira são alugados à parte. Comprou só o parque e quer nadar? Pague a diferença no mesmo dia, na piscina.</p>}
           </div>
         </Reveal>
       </div>
@@ -281,15 +288,16 @@ export function Location() {
 }
 
 /* ───────── FAQ ───────── */
-const faqs = [
+const faqsOf = (prices: TicketPrices): [string, string][] => [
   ["Quem entra com o título de sócio?", "Titular, cônjuge, filhos até 21 anos, pai, mãe e sogros."],
   ["Como funciona o pagamento do título?", `Entrada de ${brl(TITLE_PLAN.entryCents)} e saldo negociável: 3x de R$ 500, 6x de R$ 280 ou 12x de R$ 180. Você recebe as cobranças por PIX ou boleto.`],
   ["Até quando vale o valor promocional?", `${brl(TITLE_PLAN.promoCents)} vale apenas para as ${TITLE_PLAN.promoLimit} primeiras famílias. Depois, o título passa a ${brl(TITLE_PLAN.normalCents)}.`],
-  ["Posso levar bebida?", `Pode, com taxa de rolha de ${brl(DAILY.corkage * 100)}, aplicada apenas a quem levar as próprias bebidas.`],
+  ["Posso levar bebida?", `Pode, com taxa de rolha de ${brl(prices.corkage)} por família ou grupo, aplicada apenas a quem levar as próprias bebidas.`],
   ["O camping é aberto a todos?", "O uso regular é exclusivo para sócios (R$ 20 por pessoa/dia). Grupos como empresas, igrejas, associações e escoteiros podem locar, com envio prévio da lista de participantes — fale com o Leo."],
   ["Como faço orçamento do salão de festas?", `O salão comporta até 120 pessoas sentadas. Os valores são sob orçamento com o ${PARK.leo.name}: ${PARK.leo.display}.`],
 ];
-export function FAQ() {
+export function FAQ({ prices }: { prices: TicketPrices }) {
+  const faqs = faqsOf(prices);
   const [open, setOpen] = useState<number | null>(0);
   return (
     <section id="faq" className="mx-auto max-w-4xl px-6 pb-32 sm:px-10">

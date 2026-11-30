@@ -8,21 +8,22 @@ async function api(body: object) {
   return { ok: r.ok, ...(await r.json().catch(() => ({}))) } as { ok: boolean; error?: string; id?: string };
 }
 
-export function NewGroup() {
+export function NewGroup({ split }: { split: boolean }) {
   const router = useRouter();
-  const [f, setF] = useState({ name: "", visitDate: "" });
+  const [f, setF] = useState({ name: "", visitDate: "", pool: true });
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState("");
-  async function go(e: React.FormEvent) { e.preventDefault(); const r = await api({ action: "create", name: f.name, visitDate: f.visitDate || undefined }); if (!r.ok) return setErr(r.error || "Erro"); router.push(`/admin/grupos/${r.id}`); }
+  async function go(e: React.FormEvent) { e.preventDefault(); const r = await api({ action: "create", name: f.name, visitDate: f.visitDate || undefined, pool: f.pool }); if (!r.ok) return setErr(r.error || "Erro"); router.push(`/admin/grupos/${r.id}`); }
   if (!open) return <button className="a-btn" onClick={() => setOpen(true)}>Novo grupo</button>;
   return (<form onSubmit={go} className="flex flex-wrap items-center gap-2"><input className="a-input w-56" placeholder="Nome do grupo" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required autoFocus aria-label="Nome do grupo" />
-    <input className="a-input w-40" type="date" value={f.visitDate} onChange={(e) => setF({ ...f, visitDate: e.target.value })} aria-label="Data da visita" /><button className="a-btn a-btn-primary">Criar</button>{err && <span style={{ color: "var(--bad)" }} className="text-xs">{err}</span>}</form>);
+    <input className="a-input w-40" type="date" value={f.visitDate} onChange={(e) => setF({ ...f, visitDate: e.target.value })} aria-label="Data da visita" />{split && <select className="a-input w-48" value={f.pool ? "1" : "0"} onChange={(e) => setF({ ...f, pool: e.target.value === "1" })} aria-label="Tipo de ingresso"><option value="1">Parque + Piscina</option><option value="0">Somente Parque</option></select>}<button className="a-btn a-btn-primary">Criar</button>{err && <span style={{ color: "var(--bad)" }} className="text-xs">{err}</span>}</form>);
 }
 
-export function GroupTools({ id, name, visitDate, note, adult, child, discount, status, link, isAdmin }: { id: string; name: string; visitDate: string; note: string; adult: string; child: string; discount: string; status: string; link: string; isAdmin: boolean }) {
+export function GroupTools({ id, name, visitDate, note, adult, child, discount, fixed, corkage, corkagePrice, status, link, isAdmin }: { fixed: string; corkage: boolean; corkagePrice: string; id: string; name: string; visitDate: string; note: string; adult: string; child: string; discount: string; status: string; link: string; isAdmin: boolean }) {
   const router = useRouter();
   const [meta, setMeta] = useState({ name, visitDate, note });
-  const [pr, setPr] = useState({ adult, child, discount });
+  const [pr, setPr] = useState({ adult, child, discount, fixed });
+  const [rolha, setRolha] = useState(corkage);
   const [np, setNp] = useState({ name: "", phone: "", child: false });
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const num = (s: string) => Number(s.replace(",", ".")) || 0;
@@ -44,9 +45,11 @@ export function GroupTools({ id, name, visitDate, note, adult, child, discount, 
           <div className="flex justify-between"><button className="a-btn" disabled={status === "CANCELLED"}>Salvar</button>
             {!locked && <button type="button" className="a-btn" onClick={() => window.confirm("Cancelar este grupo? O link da lista deixa de funcionar.") && run({ action: "cancel", id }, "Grupo cancelado.")}>Cancelar grupo</button>}</div>
         </form>
-        <form className="a-card grid gap-3 p-5" onSubmit={(e) => { e.preventDefault(); run({ action: "prices", id, adult: num(pr.adult), child: num(pr.child), discount: num(pr.discount) }, "Valores salvos (se havia fatura, gere outra)."); }}>
+        <form className="a-card grid gap-3 p-5" onSubmit={(e) => { e.preventDefault(); run({ action: "prices", id, adult: num(pr.adult), child: num(pr.child), discount: num(pr.discount), fixed: pr.fixed.trim() ? num(pr.fixed.replace(/\./g, "")) : null, corkage: rolha }, "Valores salvos (se havia fatura, gere outra)."); }}>
           <div className="a-title">Valores (R$) {!isAdmin && <span className="a-faint text-xs font-normal">· só administrador altera</span>}</div>
           <div className="grid grid-cols-3 gap-2">{([["adult", "Adulto"], ["child", "Criança"], ["discount", "Desconto"]] as const).map(([k, l]) => (<label key={k} className="text-xs">{l}<input className="a-input mt-1 w-full" inputMode="decimal" value={pr[k]} onChange={(e) => setPr({ ...pr, [k]: e.target.value })} disabled={!isAdmin || locked} /></label>))}</div>
+          <label className="text-xs">Valor fechado do grupo (R$). Vazio = calcula por pessoa<input className="a-input mt-1 w-full" inputMode="decimal" value={pr.fixed} onChange={(e) => setPr({ ...pr, fixed: e.target.value })} disabled={!isAdmin || locked} /></label>
+          <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={rolha} onChange={(e) => setRolha(e.target.checked)} disabled={!isAdmin || locked} /> Cobrar taxa de rolha ({corkagePrice})</label>
           <button className="a-btn" disabled={!isAdmin || locked}>Salvar valores</button>
         </form>
       </div>

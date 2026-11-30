@@ -283,7 +283,7 @@ model Entry {
   leadId      String?
   adults      Int?
   children    Int?
-  valueCents  Int?     // diária: total cobrado (base da comissão do vendedor)
+  valueCents  Int?     // diária ou diferença da piscina: total cobrado (base da comissão do vendedor)
 
   @@index([at])
   @@index([titleId, at])
@@ -406,6 +406,9 @@ model Group {
   childCents    Int
   discountCents Int      @default(0)
   status        String   @default("OPEN")
+  pool          Boolean  @default(true) // o ingresso do grupo inclui piscina
+  fixedCents    Int?     // valor fechado negociado para a visita (ignora preço por pessoa e desconto)
+  corkageCents  Int      @default(0) // taxa de rolha incluída na fatura (sem comissão)
   billing       String?
   asaasId       String?  @unique
   invoiceUrl    String?
@@ -428,7 +431,81 @@ model GroupMember {
   kind        String   @default("ADULT")
   enteredAt   DateTime?
   enteredById String?
+  poolAt      DateTime? // última entrada na piscina
+  upgradedAt  DateTime? // pagou a diferença para usar a piscina (grupo sem piscina)
+  upgradeCents Int?
   createdAt   DateTime @default(now())
 
   @@index([groupId])
+}
+
+// Ingresso avulso do dia: um QR para a família, com a lista de quem tem piscina. `date` = AAAA-MM-DD (Brasília).
+model DayPass {
+  id         String   @id @default(cuid())
+  date       String
+  holderName String
+  phone      String?
+  payment    String
+  totalCents Int
+  leadId     String?
+  staffId    String?
+  createdAt  DateTime @default(now())
+
+  people DayPassPerson[]
+
+  @@index([date])
+}
+
+// kind: "ADULT" | "CHILD"
+model DayPassPerson {
+  id           String    @id @default(cuid())
+  passId       String
+  pass         DayPass   @relation(fields: [passId], references: [id], onDelete: Cascade)
+  name         String
+  kind         String    @default("ADULT")
+  pool         Boolean
+  paidCents    Int
+  poolAt       DateTime?
+  upgradedAt   DateTime?
+  upgradeCents Int?
+
+  @@index([passId])
+}
+
+// Fatura avulsa (valor livre): aluguel, pacote negociado etc. `valueCents` é a base da comissão; a rolha fica à parte.
+// `date` = AAAA-MM-DD a que a cobrança se refere. status: "OPEN" | "PAID" | "CANCELLED"
+model ExtraInvoice {
+  id           String    @id @default(cuid())
+  sellerId     String?
+  createdById  String?
+  name         String
+  phone        String?
+  description  String
+  valueCents   Int
+  corkageCents Int       @default(0)
+  date         String
+  billing      String
+  asaasId      String    @unique
+  invoiceUrl   String
+  invoiceCents Int
+  status       String    @default("OPEN")
+  paidAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([date])
+  @@index([sellerId])
+}
+
+// Taxa de rolha recebida na portaria (família visitante ou sócio).
+model CorkageFee {
+  id        String   @id @default(cuid())
+  date      String
+  name      String
+  cents     Int
+  payment   String
+  passId    String?
+  staffId   String?
+  createdAt DateTime @default(now())
+
+  @@index([date])
 }

@@ -88,9 +88,9 @@ export async function accrueTitleCommissions(titleId: string) {
 }
 
 /** Comissão de diária: vale na entrada registrada na portaria, se o visitante é cliente de algum vendedor. */
-export async function accrueDailyCommission(entryId: string, opts: { leadId: string | null; phone: string | null; name: string | null; totalCents: number }) {
-  let sellerId: string | null = null;
-  if (opts.leadId) sellerId = (await db.lead.findUnique({ where: { id: opts.leadId }, select: { sellerId: true } }))?.sellerId ?? null;
+export async function accrueDailyCommission(entryId: string, opts: { sellerId?: string | null; leadId: string | null; phone: string | null; name: string | null; totalCents: number }) {
+  let sellerId: string | null = opts.sellerId ?? null;
+  if (!sellerId && opts.leadId) sellerId = (await db.lead.findUnique({ where: { id: opts.leadId }, select: { sellerId: true } }))?.sellerId ?? null;
   if (!sellerId && opts.phone) sellerId = (await db.user.findFirst({ where: { phone: { in: phoneVariants(opts.phone) }, sellerId: { not: null } }, select: { sellerId: true } }))?.sellerId ?? null;
   if (!sellerId || opts.totalCents <= 0) return;
   const seller = await db.seller.findUnique({ where: { id: sellerId } });
@@ -107,7 +107,7 @@ export async function accrueGroupCommission(groupId: string) {
   if (!g?.sellerId) return;
   const seller = await db.seller.findUnique({ where: { id: g.sellerId } });
   if (!seller) return;
-  const base = totals(g, g.members).totalCents;
+  const base = totals(g, g.members).visitCents; // rolha não comissiona
   const c = commissionOf({ mode: seller.dailyMode, value: seller.dailyValue }, base);
   if (c.amountCents > 0)
     await db.commission.create({ data: { sellerId: seller.id, kind: "DAILY", entryId: `group:${g.id}`, clientName: `Grupo ${g.name}`, baseCents: base, amountCents: c.amountCents, rate: c.rate } }).catch(() => {});
@@ -291,4 +291,22 @@ export async function claimLead(me: { id: string; role: string; name: string | n
   if (ors.length) await db.user.updateMany({ where: { sellerId: null, role: "MEMBER", OR: ors }, data: { sellerId: me.sellerId } });
   await logActivity(leadId, "SYSTEM", `Lead pego pelo vendedor ${me.name ?? ""}.`.replace(" .", "."), me.id);
   return { ok: true, claimed: true };
+}
+
+/** Fatura avulsa paga: comissão pela regra de DIÁRIA do vendedor, sobre o valor sem a rolha (nunca maior que ele). */
+export async function accrueExtraCommission(extraId: string) {
+  const x = await db.extraInvoice.findUnique({ where: { id: extraId } });
+  if (!x?.sellerId || x.valueCents <= 0) return;
+  const seller = await db.seller.findUnique({ where: { id: x.sellerId } });
+  if (!seller) return;
+  const c = commissionOf({ mode: seller.dailyMode, value: seller.dailyValue }, x.valueCents);
+  const amountCents = Math.min(c.amountCents, x.valueCents);
+  if (amountCents > 0)
+    await db.commission.create({ data: { sellerId: seller.id, kind: "EXTRA", entryId: `extra:${x.id}`, clientName: `${x.name}: ${x.description}`.slice(0, 120), baseCents: x.valueCents, amountCents, rate: c.rate } }).catch(() => {});
+}
+export async function cancelExtraCommission(extraId: string) {
+  const c = await db.commission.findUnique({ where: { entryId: `extra:${extraId}` } });
+  if (!c) return;
+  if (c.status === "PENDING") await db.commission.update({ where: { id: c.id }, data: { status: "CANCELLED" } });
+  else if (c.status === "PAID") await db.commission.update({ where: { id: c.id }, data: { status: "REVERSED" } });
 }

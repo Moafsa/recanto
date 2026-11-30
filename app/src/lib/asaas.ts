@@ -245,8 +245,8 @@ export async function chargeGroup(groupId: string, input: { name: string; cpfCnp
   const { totals } = await import("./groups");
   const g = await db.group.findUniqueOrThrow({ where: { id: groupId }, include: { members: true } });
   if (g.status === "PAID") throw new Error("Este grupo já está pago.");
-  const net = totals(g, g.members).totalCents;
-  if (net < 100) throw new Error("O grupo ainda não tem pessoas (ou o total é zero).");
+  const t = totals(g, g.members), net = t.totalCents;
+  if (t.visitCents < 100) throw new Error("O grupo ainda não tem pessoas (ou o total é zero).");
   const card = input.billing === "CREDIT_CARD";
   const gr = card ? await cardGross(net) : { grossCents: net, feeCents: 0 };
   if (g.asaasId && g.invoiceUrl && g.invoiceCents === gr.grossCents && g.billing === input.billing) return { url: g.invoiceUrl, grossCents: gr.grossCents, feeCents: gr.feeCents, reused: true };
@@ -256,7 +256,7 @@ export async function chargeGroup(groupId: string, input: { name: string; cpfCnp
     method: "POST",
     body: JSON.stringify({
       customer, billingType: input.billing, value: reais(gr.grossCents), dueDate: isoDate(addDays(new Date(), 3)),
-      description: `Visita do grupo "${g.name}"${g.visitDate ? ` em ${g.visitDate.split("-").reverse().join("/")}` : ""}: ${g.members.length} pessoa(s)${gr.feeCents ? " (inclui taxa do cartão)" : ""}`, externalReference: `GROUP:${g.id}`,
+      description: `Visita do grupo "${g.name}"${g.visitDate ? ` em ${g.visitDate.split("-").reverse().join("/")}` : ""}: ${g.members.length ? `${g.members.length} pessoa(s)` : "valor fechado"}${t.corkageCents ? ` + taxa de rolha (${(t.corkageCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })})` : ""}${gr.feeCents ? " (inclui taxa do cartão)" : ""}`, externalReference: `GROUP:${g.id}`,
       ...(await splitFor(net, card)),
     }),
   });
@@ -264,10 +264,31 @@ export async function chargeGroup(groupId: string, input: { name: string; cpfCnp
   return { url: p.invoiceUrl, grossCents: gr.grossCents, feeCents: gr.feeCents, reused: false };
 }
 
+/** Cria no Asaas a cobrança de uma fatura avulsa (no cartão soma a taxa da operadora). */
+export async function chargeExtra(input: { name: string; cpfCnpj: string; phone?: string | null; netCents: number; description: string; billing: BillingType; ref: string }) {
+  const card = input.billing === "CREDIT_CARD";
+  const gr = card ? await cardGross(input.netCents) : { grossCents: input.netCents, feeCents: 0 };
+  const customer = await ensureCustomer({ name: input.name, cpfCnpj: input.cpfCnpj, phone: input.phone });
+  const p = await asaas<{ id: string; invoiceUrl: string }>("/payments", {
+    method: "POST",
+    body: JSON.stringify({
+      customer, billingType: input.billing, value: reais(gr.grossCents), dueDate: isoDate(addDays(new Date(), 3)),
+      description: `${input.description}${gr.feeCents ? " (inclui taxa do cartão)" : ""}`, externalReference: `EXTRA:${input.ref}`,
+      ...(await splitFor(input.netCents, card)),
+    }),
+  });
+  return { id: p.id, url: p.invoiceUrl, grossCents: gr.grossCents, feeCents: gr.feeCents };
+}
+
 /** Mapeia evento do webhook Asaas → estado interno. */
 export async function applyWebhook(event: string, payment: { id: string; status?: string; paymentDate?: string }) {
   const local = await db.payment.findUnique({ where: { asaasId: payment.id } });
-  if (!local) { await applyGroupWebhook(event, payment).catch((e) => console.error("[grupo-webhook]", e)); return; }
+  if (!local) {
+    await applyGroupWebhook(event, payment).catch((e) => console.error("[grupo-webhook]", e));
+    const { applyExtraWebhook } = await import("./extras");
+    await applyExtraWebhook(event, payment).catch((e) => console.error("[avulsa-webhook]", e));
+    return;
+  }
   const map: Record<string, string> = {
     PAYMENT_RECEIVED: "RECEIVED", PAYMENT_CONFIRMED: "RECEIVED",
     PAYMENT_OVERDUE: "OVERDUE", PAYMENT_REFUNDED: "REFUNDED", PAYMENT_DELETED: "CANCELLED",

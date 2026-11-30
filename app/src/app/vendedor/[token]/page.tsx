@@ -10,7 +10,7 @@ import CopyLink from "./copy-link";
 
 export const metadata: Metadata = { title: "Painel do vendedor · Recanto da Lagoa", robots: { index: false, follow: false }, referrer: "no-referrer" };
 export const dynamic = "force-dynamic";
-const KIND: Record<string, string> = { TITLE: "Título", RENEWAL: "Renovação", DAILY: "Diária" };
+const KIND: Record<string, string> = { TITLE: "Título", RENEWAL: "Renovação", DAILY: "Diária", EXTRA: "Avulsa" };
 const ST: Record<string, [string, "ok" | "warn" | "bad" | undefined]> = { PENDING: ["A receber", "warn"], PAYING: ["Em repasse", "warn"], PAID: ["Pago", "ok"], CANCELLED: ["Cancelada", undefined], REVERSED: ["Estornada", "bad"] };
 const short = (n?: string | null) => { const p = (n || "").trim().split(/\s+/); return p[0] ? `${p[0]}${p.length > 1 ? ` ${p[p.length - 1][0]}.` : ""}` : "Cliente"; };
 
