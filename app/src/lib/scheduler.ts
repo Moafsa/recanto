@@ -7,6 +7,7 @@ import { resumePending } from "./wa-queue";
 import { runRenewalJob } from "./renewal";
 import { runFollowUps } from "./followup";
 import { dailyPayoutJob, syncPayouts } from "./sellers";
+import { diskAlertJob } from "./disk";
 
 const KEY = "report:state"; // { date, tries, at }
 let started = false;
@@ -27,6 +28,7 @@ async function tick() {
   await runFollowUps().then((r) => { if (r.sent || r.tasks) console.log("[followup]", JSON.stringify(r)); }).catch((e) => console.error("[followup]", e));
   await dailyRenewal().catch((e) => console.error("[renovacao]", e));
   await dailyPayoutJob().catch((e) => console.error("[repasse-vendedores]", e));
+  if (new Date().getMinutes() % 15 === 0) await diskAlertJob().catch((e) => console.error("[disco]", e));
   if (new Date().getMinutes() % 5 === 0) await syncPayouts().catch((e) => console.error("[repasse-sync]", e));
   if ((await getConfig("REPORT_ENABLED")) === "false") return;
   const hour = Number(await getConfig("REPORT_HOUR")) || 19;

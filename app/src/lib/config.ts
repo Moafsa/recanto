@@ -36,6 +36,7 @@ export const CFG: CfgDef[] = [
   { key: "ASAAS_SPLIT_WALLET_ID", group: "asaas", label: "Taxa da plataforma: carteira (walletId)", help: "walletId da conta Asaas que recebe a taxa de manutenção. Vazio = sem repasse. Vale só para cobranças novas.", env: "ASAAS_SPLIT_WALLET_ID" },
   { key: "ASAAS_SPLIT_PERCENT", group: "asaas", label: "Taxa da plataforma: percentual (%)", help: "Percentual de cada cobrança repassado automaticamente à carteira acima. Ex.: 5 ou 7,5.", env: "ASAAS_SPLIT_PERCENT" },
   { key: "ASAAS_WEBHOOK_TOKEN", group: "asaas", label: "Token do webhook", help: "Crie um token qualquer e informe o mesmo no webhook do Asaas.", secret: true, env: "ASAAS_WEBHOOK_TOKEN" },
+  { key: "ASAAS_TRANSFER_AUTH_TOKEN", group: "asaas", label: "Token da validação de saque (PIX automático)", help: "Opcional. Pelo menos 16 caracteres. No Asaas (Integrações → Mecanismos de segurança → Validação de saque via webhook) use a URL https://recantodalagoa.com.br/api/webhooks/asaas/saque e este mesmo token. O sistema só aprova repasses de vendedor criados por ele. Deixe desmarcadas as opções de validar estornos, splits e operações feitas pela tela.", secret: true, env: "ASAAS_TRANSFER_AUTH_TOKEN" },
 
   { key: "SMTP_HOST", group: "smtp", label: "Servidor SMTP", help: "Ex.: smtp.gmail.com, smtp.hostinger.com, smtp.sendgrid.net", env: "SMTP_HOST" },
   { key: "SMTP_PORT", group: "smtp", label: "Porta", help: "465 (SSL) ou 587 (STARTTLS)", env: "SMTP_PORT", default: "587" },
