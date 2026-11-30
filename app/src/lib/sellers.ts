@@ -189,7 +189,9 @@ export async function settlePayout(payoutId: string, asaasStatus: string): Promi
 export async function syncPayouts() {
   const open = await db.payout.findMany({ where: { status: "AWAITING", asaasId: { not: null } }, take: 30 });
   for (const p of open) {
-    const t = await asaas<{ status?: string }>(`/transfers/${p.asaasId}`).catch((e) => { console.warn("[repasse-sync]", p.id, String((e as Error).message).slice(0, 200)); return null; });
+    const t = await asaas<Record<string, unknown> & { status?: string }>(`/transfers/${p.asaasId}`).catch((e) => { console.warn("[repasse-sync]", p.id, String((e as Error).message).slice(0, 200)); return null; });
+    // só os campos de situação (nada de chave, conta ou documento): ajuda a ver por que uma transferência não sai
+    if (t) console.log("[repasse-sync]", p.id, JSON.stringify(Object.fromEntries(["status", "authorized", "scheduleDate", "effectiveDate", "confirmedDate", "failReason", "operationType"].map((k) => [k, t[k] ?? null]))));
     if (t?.status) await settlePayout(p.id, t.status);
   }
 }
