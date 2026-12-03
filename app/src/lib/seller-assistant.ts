@@ -11,6 +11,7 @@ import { cancelLink, createLink, dropFullInvoice, recordCounter, refreshGroup } 
 import { contractTitle, invoiceFor, myInvoices, type R } from "./actions";
 import { logActivity } from "./crm";
 import { audit } from "./notices";
+import { issueLink, listGate } from "./gate";
 import { upsertUser } from "./session";
 import { ensureSellerUser, sellerAccessUrl } from "./sellers";
 import { getConfig } from "./config";
@@ -67,6 +68,7 @@ const VEND = str("nome (ou parte do nome) ou WhatsApp do vendedor");
 export const delegateTools: Tool[] = [
   { name: "diarias_listar", description: "Lista as diárias vendidas num dia (id, família, valor, vendedor atual).", schema: S({ data: str("AAAA-MM-DD (padrão: hoje)") }) },
   { name: "venda_mover", description: "Passa uma DIÁRIA (id de diarias_listar) ou um GRUPO (id de grupo_ver) para outro vendedor, junto com a comissão ainda não paga.", schema: S({ tipo: { type: "string", enum: ["DIARIA", "GRUPO"] }, id: str(), vendedor: str("nome ou WhatsApp do vendedor; 'nenhum' tira o vendedor"), confirmado: CONF }, ["tipo", "id", "vendedor", "confirmado"]) },
+  { name: "link_porteiro", description: "Só o administrador. Sem 'porteiro': lista os porteiros ativos. Com 'porteiro' (nome): gera um LINK NOVO de acesso à portaria, válido por 90 dias, e devolve o link. O link anterior desse porteiro deixa de funcionar (o celular dele precisa abrir o novo). Exige confirmado=true depois de um 'sim' claro.", schema: S({ porteiro: str("nome do porteiro, ex.: Gelci"), confirmado: CONF }, []) },
   { name: "vendedores_listar", description: "Lista os vendedores ativos (nome, WhatsApp, quantos clientes). Use antes de delegar se houver dúvida de quem é.", schema: S({}) },
   { name: "delegar_cliente", description: "Passa um cliente/lead (pelo telefone) para um vendedor: ele passa a ver o cliente no funil e nas conversas, e comissiona as compras futuras. Se o cliente já é de outro vendedor, só troque com pedido claro do administrador (confirmado=true).", schema: S({ telefone: str("WhatsApp do cliente"), vendedor: VEND, confirmado: CONF }, ["telefone", "vendedor", "confirmado"]) },
   { name: "tarefas_abertas", description: "Lista as tarefas em aberto (com id) para escolher quais delegar.", schema: S({ busca: str("filtra pelo texto, opcional") }) },
@@ -122,6 +124,19 @@ export async function runAssistantTool(name: string, i: Record<string, any>, a: 
     return ok("Links do vendedor. O link logado é PESSOAL: avise para não compartilhar (quem tem o link entra como ele).", {
       linkLogado: await sellerAccessUrl(s.id), linkDeVenda: `${base}/v/${s.code}/cadastro`, linkDeIndicacaoDoSite: `${base}/v/${s.code}`,
     });
+  }
+  if (name === "link_porteiro") {
+    if (!a.isAdmin || !a.userId) return fail("Só o administrador gera o link da portaria.");
+    const q = String(i.porteiro || "").trim();
+    const gate = (await listGate()).filter((g) => g.active);
+    if (!q) return ok(gate.length ? "Porteiros ativos. Pergunte para qual gerar o link." : "Nenhum porteiro ativo. Crie em Configurações → Acesso da portaria.", gate.map((g) => ({ nome: g.name, ultimoAcesso: g.lastUsedAt ? g.lastUsedAt.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "nunca" })));
+    const nm = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    const hits = gate.filter((g) => nm(g.name).includes(nm(q)));
+    if (hits.length !== 1) return fail(hits.length ? `Mais de um porteiro com esse nome: ${hits.map((h) => h.name).join(", ")}. Peça o nome completo.` : `Não achei o porteiro "${q}". Ativos: ${gate.map((g) => g.name).join(", ") || "nenhum"}.`);
+    if (i.confirmado !== true) return fail(`Falta a confirmação. Avise o administrador que o link novo de ${hits[0].name} substitui o atual (o celular dela/dele precisa abrir o novo) e peça um 'sim'.`);
+    const r = await issueLink(hits[0].id, a.userId);
+    await audit({ actorId: a.userId, channel: ctx.channel, action: "PORTEIRO_NOVO_LINK", detail: `${hits[0].name} (via assistente)` });
+    return ok(`Link novo da portaria de ${hits[0].name}, válido até ${r.expiresAt.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}. É PESSOAL: envie só para ${hits[0].name} e não compartilhe. O link anterior foi desativado.`, { link: r.url });
   }
   if (name === "diarias_listar" || name === "venda_mover") {
     if (!a.isAdmin) return fail("Só o administrador move vendas entre vendedores.");
