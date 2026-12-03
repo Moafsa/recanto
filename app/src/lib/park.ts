@@ -44,6 +44,12 @@ export const DAILY = {
   corkage: 150,
 } as const;
 
+/** Regras de crianças (site, FAQ e Pérola usam este texto). */
+export const KIDS = {
+  price: "Crianças de 2 a 8 anos pagam o valor de criança.",
+  diaper: "Criança que usa fralda só entra na piscina com fralda própria para piscina (fralda de piscina).",
+} as const;
+
 export const HOURS = {
   days: "Quinta a segunda-feira",
   access: "08:00 às 18:30",

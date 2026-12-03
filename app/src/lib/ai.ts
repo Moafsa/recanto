@@ -2,7 +2,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getConfig } from "./config";
 import { db, promoSlots } from "./db";
-import { PARK, TITLE_PLAN, HOURS, brl } from "./park";
+import { PARK, TITLE_PLAN, HOURS, KIDS, brl } from "./park";
 import { getPrices } from "./tickets";
 import { pixAutoEnabled } from "./pix-auto";
 import { priceText, unitPrice, type TicketPrices } from "./ticket-prices";
@@ -92,6 +92,7 @@ function knowledgeBase(prices: TicketPrices) {
    Incluídos: titular, cônjuge, filhos (até 21 anos), pai, mãe e sogros.
    Pagamento: entrada de ${brl(TITLE_PLAN.entryCents)} + saldo em parcelas de VALOR FIXO (tabela fechada, nunca recalcule): ${plans}. O valor promocional de ${brl(TITLE_PLAN.promoCents)} corresponde ao plano de 3x; os planos em 6x e 12x têm parcelas fixas e, por isso, TOTAL maior (veja acima). Se o cliente comparar com ${brl(TITLE_PLAN.promoCents)}, explique isso com naturalidade e NUNCA divida o saldo para inventar outra parcela. Formas de pagamento (pelo Asaas): PIX, boleto ou cartão de crédito; pergunte qual o cliente prefere, SEM falar de taxa (veja a regra do cartão); no cartão, o cliente digita os dados no link seguro da fatura (nunca peça número de cartão pela conversa).
 3. Diárias (não sócios): ${priceText(prices)}. Taxa de rolha ${brl(prices.corkage)} por família ou grupo (só se levar bebidas).
+   CRIANÇAS: ${KIDS.price} ${KIDS.diaper} Informe isso sempre que perguntarem de criança, valor ou piscina com bebê; não invente outras faixas de idade ou isenções.
 4. Funcionamento: o parque JÁ ESTÁ ABERTO para visitação, camping e churrasqueiras; as PISCINAS só abrem em ${PARK.openingLabel} (não prometa piscina antes disso). ${HOURS.days}. Acesso ${HOURS.access}. Piscinas ${HOURS.pools}.
 5. Estrutura: quiosques para churrasco (locação R$ 50 a R$ 100); pedalinhos R$ 20 por 20 min (máx. 2 adultos e 1 criança); salão de festas até 120 pessoas sentadas (churrasqueira, fogão, geladeira e pia) — valores sob orçamento com a ${PARK.events.name}.
    Camping: uso regular exclusivo para sócios, R$ 20 por pessoa/dia. Para grupos (empresas, associações, igrejas, escoteiros): R$ 20 por pessoa/dia, exige lista prévia de identificação — alinhar com a ${PARK.events.name}.

@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { pick } from "@/lib/photos";
 import { Waves, Ship, Tent, Flame, PartyPopper, Trees, Clock, ShieldCheck, Plus, Minus, Navigation, Camera, Phone, Check, Users, Baby, Sparkles, MapPin } from "lucide-react";
 import { Counter, Eyebrow, Reveal, ScrollFill, SplitWords, TiltCard, Magnetic, ease } from "./ui";
-import { PARK, TITLE_PLAN, HOURS, brl } from "@/lib/park";
+import { PARK, TITLE_PLAN, HOURS, KIDS, brl } from "@/lib/park";
 import { unitPrice, type TicketPrices } from "@/lib/ticket-prices";
 
 /* ───────── faixa rolante ───────── */
@@ -246,6 +246,12 @@ export function Hours() {
               <p className="text-sm leading-relaxed text-cream/70">O parque preza estritamente pelo ambiente familiar. Em caso de falta de postura, o visitante é advertido uma única vez. Na segunda ocorrência, a administração aciona a Guarda Civil Municipal para a retirada imediata.</p>
             </div>
           </Reveal>
+          <Reveal delay={0.3} className="mt-5">
+            <div className="glass rounded-3xl p-6">
+              <div className="mb-2 flex items-center gap-2 text-sun"><Baby size={18} /><b className="text-sm uppercase tracking-widest">Crianças</b></div>
+              <p className="text-sm leading-relaxed text-cream/70">{KIDS.price} {KIDS.diaper}</p>
+            </div>
+          </Reveal>
         </div>
         <div className="relative">
           <div className="absolute bottom-3 left-[27px] top-3 w-px bg-gradient-to-b from-aqua/70 via-teal/30 to-transparent" />
@@ -292,6 +298,8 @@ const faqsOf = (prices: TicketPrices): [string, string][] => [
   ["Quem entra com o título de sócio?", "Titular, cônjuge, filhos até 21 anos, pai, mãe e sogros."],
   ["Como funciona o pagamento do título?", `Entrada de ${brl(TITLE_PLAN.entryCents)} e saldo negociável: 3x de R$ 500, 6x de R$ 280 ou 12x de R$ 180. Você recebe as cobranças por PIX ou boleto.`],
   ["Até quando vale o valor promocional?", `${brl(TITLE_PLAN.promoCents)} vale apenas para as ${TITLE_PLAN.promoLimit} primeiras famílias. Depois, o título passa a ${brl(TITLE_PLAN.normalCents)}.`],
+  ["Quanto paga a criança?", `${KIDS.price} O valor está na tabela de diárias.`],
+  ["Criança de fralda pode entrar na piscina?", `${KIDS.diaper}`],
   ["Posso levar bebida?", `Pode, com taxa de rolha de ${brl(prices.corkage)} por família ou grupo, aplicada apenas a quem levar as próprias bebidas.`],
   ["O camping é aberto a todos?", "O uso regular é exclusivo para sócios (R$ 20 por pessoa/dia). Grupos como empresas, igrejas, associações e escoteiros podem locar, com envio prévio da lista de participantes. Fale com a Chaiane: (54) 99687-0742."],
   ["Como faço orçamento do salão de festas?", `O salão comporta até 120 pessoas sentadas. Os valores são sob orçamento com a ${PARK.events.name}: ${PARK.events.display}.`],
