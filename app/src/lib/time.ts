@@ -17,8 +17,11 @@ export function brtNow(d: Date = new Date()) {
   return `${day}, ${time}`;
 }
 
+/** Data só-dia (vencimento, pagamento do Asaas) fica gravada à meia-noite UTC: formatar em Brasília mostraria o dia anterior. */
+export const isDateOnly = (d: Date) => d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
+
 export function fmtBrt(d: Date, withTime = false) {
-  return new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}) }).format(d);
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: !withTime && isDateOnly(d) ? "UTC" : TZ, day: "2-digit", month: "2-digit", year: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}) }).format(d);
 }
 
 /** Início e fim (exclusivo) do dia `yyyy-mm-dd` em Brasília. */

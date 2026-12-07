@@ -155,8 +155,10 @@ const SELLER_PROMPT = `MODO VENDEDOR (a IDENTIFICAÇÃO confirma que é um vende
 - Nunca revele dados de outros vendedores, de sócios que não são clientes dele, faturamento ou números internos do parque. Preço POR PESSOA e desconto do grupo só o administrador altera (grupo_precos); mas o vendedor PODE registrar um valor fechado negociado (grupo_valor_fechado) e emitir fatura avulsa (avulsa_gerar).
 - Para contratar título ou gerar fatura, colete TODOS os dados, repita plano, valor e forma de pagamento e só chame a ferramenta com confirmado=true depois de um "sim" claro dele. Nunca invente CPF, telefone ou valores.
 - Link de pagamento e link da lista: escreva sempre o link COMPLETO como a ferramenta devolveu (nunca "[link]").
+- Para saber como está um cliente/sócio (se está tudo certo ou com PENDÊNCIA), use cliente_situacao pelo NOME ou telefone; responda primeiro "em dia" ou "com pendência" e depois os detalhes curtos.
 - Se ele pedir o link de acesso/login/painel (ou os links de venda), use meus_links e mande os links completos. Avise que o link logado é pessoal e que não deve ser compartilhado.`;
-const ADMIN_DELEGATE = `LINK DA PORTARIA (só o dono): "manda o link do porteiro/da portaria/da Gelci" → NÃO é a carteirinha de sócio. Use link_porteiro (sem nome lista os porteiros). Antes de gerar, avise que o link novo substitui o atual do porteiro e peça um "sim"; então chame com confirmado=true e envie o link COMPLETO, dizendo que é pessoal.
+const ADMIN_DELEGATE = `SITUAÇÃO DE CLIENTE/SÓCIO ("como está a Lavínia", "faturas do fulano", "tem pendência?"): use SEMPRE cliente_situacao pelo NOME (ou telefone); NUNCA peça telefone, sobrenome ou nome completo antes de tentar: UM nome só (ex.: "Edevaldo", "Lavínia") já basta, chame a ferramenta com o que ele disse, também em perguntas de continuação ("e do Edevaldo?"). Só pergunte algo se a ferramenta devolver mais de uma pessoa ou nenhuma. PROIBIDO dizer "não encontrei" ou "não há cadastro" sobre uma pessoa sem ter chamado cliente_situacao NESTA resposta: toda pergunta sobre como está alguém exige a chamada, mesmo curta ou de continuação ("e o Edevaldo?", "e ele?"). Diga primeiro "em dia" ou "com pendência" e depois os detalhes curtos. Para mandar o link de uma cobrança use cliente_faturas com o telefone que vem no resultado.
+LINK DA PORTARIA (só o dono): "manda o link do porteiro/da portaria/da Gelci" → NÃO é a carteirinha de sócio. Use link_porteiro (sem nome lista os porteiros). Antes de gerar, avise que o link novo substitui o atual do porteiro e peça um "sim"; então chame com confirmado=true e envie o link COMPLETO, dizendo que é pessoal.
 MOVER VENDA (só o dono): "passa a diária/o grupo X para o vendedor Y" → diarias_listar ou grupo_ver para achar o id, confirme e use venda_mover.
 DELEGAR PARA VENDEDORES (só o dono): ele pode pedir para passar um cliente a um vendedor (delegar_cliente, pelo telefone) ou delegar tarefas (tarefas_abertas para listar com id, delegar_tarefas para reatribuir e/ou criar novas). Se não souber quem é o vendedor, use vendedores_listar. Repita o que vai fazer e só chame a ferramenta com confirmado=true depois do "sim". Trocar o vendedor de um cliente muda quem recebe a comissão das compras FUTURAS: avise isso. Depois, conte o resultado e os avisos da ferramenta.`;
 const PAY_RULES = `PAGAMENTO DE GRUPO EM PARTES (vendedor e administrador; não é aviso)
@@ -322,6 +324,7 @@ async function whoAmI(ctx: Ctx, create: boolean) {
 
 async function runTool(call: ToolCall, ctx: Ctx): Promise<string> {
   const i = call.input || {};
+  console.log("[tool]", call.name, ctx.actor.isAdmin ? "admin" : ctx.actor.sellerId ? "vendedor" : "outro");
   try {
     if (call.name === "registrar_lead") {
       const phone = String(i.phone || "").replace(/\D/g, "") || ctx.phone || null;
@@ -381,7 +384,7 @@ async function runTool(call: ToolCall, ctx: Ctx): Promise<string> {
     if (assistantToolNames.includes(call.name)) return out(await runAssistantTool(call.name, i, { userId: ctx.actor.userId, isAdmin: ctx.actor.isAdmin, sellerId: ctx.actor.sellerId }, { channel: ctx.channel, phone: ctx.phone }));
 
     // ---- ferramentas do dono: só com ADMIN verificado ----
-    const adminNames = ["criar_aviso", "listar_avisos", "encerrar_aviso", "resumo_do_dia"];
+    const adminNames = ["criar_aviso", "listar_avisos", "encerrar_aviso", "resumo_do_dia", "resumo_periodo", "listar_titulos"];
     if (adminNames.includes(call.name)) {
       if (!ctx.actor.isAdmin || !ctx.actor.userId) return out({ ok: false, message: "Sem permissão." });
       const by = ctx.actor.userId;
@@ -465,6 +468,26 @@ async function callOpenAI(messages: any[], apiKey: string, model: string, tools:
 }
 const safeJson = (s: string) => { try { return JSON.parse(s || "{}"); } catch { return {}; } };
 
+
+/** Pergunta do administrador/vendedor sobre a situação de um cliente: consulta o cadastro ANTES de a IA responder (a IA às vezes pulava a consulta e inventava). */
+const SIT_TRIGGER = /(situa[cç][aã]o|pend[eê]n|como\s+(est[aá]|anda|vai|ficou)|fatura|parcela|em\s+dia|atras|inadimpl|devendo|deve\b|pagou|vencid)/i;
+const SIT_FOLLOWUP = /^\s*e\s+(o|a|os|as|do|da|dos|das|pro|pra)\s+\S+/i;
+const SIT_STOP = new Set("qual quais situacao situação como esta está estao estão anda vai ficou cliente socio sócio socia sócia parcela parcelas fatura faturas pendencia pendência pendencias pendências titulo título sobre diz diga mostra mostre ver veja pagamento pagamentos pagou pago esta tem tenho para pela pelo dela dele deles delas ainda mais algum alguma esse essa isso aqui".split(" "));
+async function preLookup(actor: Actor, text: string): Promise<string> {
+  if (!actor.isAdmin && !actor.sellerId) return "";
+  const clean = text.replace(/^\[Mensagem de VOZ[^\]]*\]\s*🎤?\s*/i, "").trim();
+  if (!clean || clean.length > 220 || !(SIT_TRIGGER.test(clean) || SIT_FOLLOWUP.test(clean))) return "";
+  const norm = (x: string) => x.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const words = clean.split(/[^\p{L}]+/u).filter((w) => w.length >= 4 && !SIT_STOP.has(w.toLowerCase()) && !SIT_STOP.has(norm(w)));
+  if (!words.length) return "";
+  const a = { userId: actor.userId, isAdmin: actor.isAdmin, sellerId: actor.sellerId };
+  const tryOne = async (busca: string) => { const r: any = await runAssistantTool("cliente_situacao", { busca }, a, { channel: "WHATSAPP" }); return r; };
+  let r: any = await tryOne(words.join(" "));
+  if (!r.ok) for (const w of words) { const x = await tryOne(w); if (x.ok) { r = x; break; } }
+  console.log("[pre-consulta]", r.ok ? "achou" : "não achou");
+  return `\n\nCONSULTA JÁ FEITA PELO SISTEMA NESTA MENSAGEM (cliente_situacao, dados reais de agora; responda com base nisto, sem dizer que não consultou e sem pedir telefone):\n${JSON.stringify(r.ok ? r.data : { naoEncontrado: true, motivo: r.message })}\nSe o resultado for "naoEncontrado", diga que não achou entre os clientes e peça outro nome ou telefone; se achar, diga primeiro "em dia" ou "com pendência".`;
+}
+
 export async function replyTo(opts: {
   sessionId: string;
   channel: Channel;
@@ -487,7 +510,8 @@ export async function replyTo(opts: {
   }
   const { left } = await promoSlots();
   const actor = await resolveActor(opts.channel, opts.userId, opts.phone);
-  const system = await buildSystem(opts.channel, actor, opts.phone, left, opts.sessionId);
+  const lastU = turns[turns.length - 1];
+  const system = (await buildSystem(opts.channel, actor, opts.phone, left, opts.sessionId)) + (lastU?.role === "user" ? await preLookup(actor, lastU.content).catch(() => "") : "");
   const tools = toolsFor(actor);
   const ctx: Ctx = { sessionId: opts.sessionId, channel: opts.channel, phone: opts.phone, leadId: opts.leadId ?? null, actor };
   let text = "";

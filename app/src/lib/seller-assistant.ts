@@ -13,10 +13,11 @@ import { logActivity } from "./crm";
 import { audit } from "./notices";
 import { issueLink, listGate } from "./gate";
 import { upsertUser } from "./session";
-import { ensureSellerUser, sellerAccessUrl } from "./sellers";
+import { ensureSellerUser, sellerAccessUrl, sellerOfUser } from "./sellers";
 import { getConfig } from "./config";
 import { reassignGroup, reassignPass } from "./reassign";
-import { brtDate, parseBrt } from "./time";
+import { brtDate, parseBrt, fmtBrt } from "./time";
+import { payStatus, titleStatus } from "./labels";
 
 export type AssistActor = { userId: string | null; isAdmin: boolean; sellerId?: string | null };
 type Tool = { name: string; description: string; schema: Record<string, unknown> };
@@ -57,6 +58,7 @@ export const clientTools: Tool[] = [
   { name: "cliente_contratar_titulo", description: "Contrata o título de sócio PARA um cliente (cria cadastro, título, dependentes e gera a cobrança). Exige todos os dados e confirmação clara do plano e da forma de pagamento. O cliente fica vinculado ao vendedor.", schema: S({
     nome: str("nome completo do titular"), cpf: str(), telefone: str("WhatsApp do titular com DDD"), parcelas: { type: "integer", enum: [3, 6, 12] }, pagamento: { type: "string", enum: ["PIX", "PIX_AUTOMATICO", "BOLETO", "CARTAO"] },
     dependentes: { type: "array", items: S({ nome: str(), parentesco: { type: "string", enum: ["SPOUSE", "CHILD", "FATHER", "MOTHER", "IN_LAW"] }, nascimento: str("AAAA-MM-DD"), cpf: str() }, ["nome", "parentesco", "nascimento", "cpf"]) }, confirmado: CONF }, ["nome", "cpf", "telefone", "parcelas", "pagamento", "confirmado"]) },
+  { name: "cliente_situacao", description: "Situação de um sócio/cliente: se está tudo certo ou se tem PENDÊNCIA (entrada não paga, parcelas vencidas, dias de atraso, próxima parcela). Busca por NOME (um primeiro nome já basta, sem acento) ou telefone, só entre os clientes do vendedor (o administrador vê todos). Sem CPF.", schema: S({ busca: str("nome ou telefone do cliente") }, ["busca"]) },
   { name: "cliente_faturas", description: "Lista as cobranças de um cliente (pelo telefone) com os links de pagamento.", schema: S({ telefone: str(), incluir_pagas: { type: "boolean" } }, ["telefone"]) },
   { name: "cliente_gerar_fatura", description: "Gera o link de pagamento de uma cobrança do cliente que está sem fatura (semFatura=true em cliente_faturas).", schema: S({ telefone: str(), fatura_id: str(), pagamento: PAG }, ["telefone", "fatura_id", "pagamento"]) },
 ];
@@ -399,6 +401,50 @@ export async function runAssistantTool(name: string, i: Record<string, any>, a: 
     });
     if (r.ok) await audit({ actorId: who ?? undefined, channel: ctx.channel, action: "VENDEDOR_CONTRATOU", detail: `cliente ${u.id}` });
     return r;
+  }
+  if (name === "cliente_situacao") {
+    const q = String(i.busca || "").trim();
+    if (q.length < 3) return fail("Informe o nome (ou o telefone) do cliente.");
+    const digits = q.replace(/\D/g, "");
+    const nm = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    const withTitles = { titles: { where: { status: { not: "CANCELLED" } }, orderBy: { number: "asc" as const }, include: { payments: { orderBy: { dueDate: "asc" as const } } } } };
+    let users = digits.length >= 8
+      ? await db.user.findMany({ where: { phone: { in: phoneVariants(normalizePhone(q) || digits) } }, take: 12, include: withTitles })
+      : [];
+    if (digits.length < 8) {
+      // busca sem acento e sem diferenciar maiúsculas (a voz transcrita costuma errar acento/grafia): todas as palavras precisam aparecer no nome
+      const all = await db.user.findMany({ where: { titles: { some: { status: { not: "CANCELLED" } } } }, take: 600, include: withTitles });
+      const words = nm(q).split(/\s+/).filter((w) => w.length > 1);
+      users = all.filter((u) => words.every((w) => nm(u.name || "").includes(w)));
+      // grafia aproximada (voz transcrita): cada palavra tem de ficar a no máximo 1 letra (2 se longa) de alguma palavra do nome
+      const lev = (x: string, y: string) => { const d = Array.from({ length: x.length + 1 }, (_, r) => [r, ...Array(y.length).fill(0)]); for (let c = 1; c <= y.length; c++) d[0][c] = c; for (let r = 1; r <= x.length; r++) for (let c = 1; c <= y.length; c++) d[r][c] = Math.min(d[r - 1][c] + 1, d[r][c - 1] + 1, d[r - 1][c - 1] + (x[r - 1] === y[c - 1] ? 0 : 1)); return d[x.length][y.length]; };
+      if (!users.length) users = all.filter((u) => words.every((w) => w.length >= 5 && nm(u.name || "").split(/\s+/).some((t) => lev(t, w) <= (w.length >= 8 ? 2 : 1)))).slice(0, 6);
+    }
+    const mine = [];
+    for (const u of users) if (u.titles.length && (a.isAdmin || (await sellerOfUser(u.id)) === a.sellerId)) mine.push(u);
+    if (!mine.length) return fail(a.isAdmin ? "Não achei sócio com título com esse nome/telefone." : "Não achei esse cliente entre os seus (vinculados a você) com título. Confira o nome ou use o telefone.");
+    if (mine.length > 5) return fail(`Achei ${mine.length} pessoas: ${mine.map((u) => u.name).join(", ")}. Peça o nome completo ou o telefone.`);
+    const now = Date.now(), day = 86400000;
+    const rows = mine.map((u) => ({
+      cliente: u.name, ...(a.isAdmin && u.phone ? { telefone: u.phone } : {}),
+      titulos: u.titles.map((t) => {
+        const open = t.payments.filter((p) => p.status === "PENDING" || p.status === "OVERDUE");
+        const late = open.filter((p) => p.status === "OVERDUE" || p.dueDate.getTime() < now - day);
+        const entry = t.payments.find((p) => p.kind === "ENTRY");
+        const next = open.filter((p) => !late.includes(p)).sort((x, y) => x.dueDate.getTime() - y.dueDate.getTime())[0];
+        const paid = t.payments.filter((p) => p.status === "RECEIVED");
+        const oldest = late.length ? Math.max(...late.map((p) => Math.floor((now - p.dueDate.getTime()) / day))) : 0;
+        const resumo = entry && entry.status !== "RECEIVED" ? (late.length ? "COM PENDÊNCIA: entrada não paga e vencida" : "AGUARDANDO A ENTRADA") : late.length ? "COM PENDÊNCIA" : "EM DIA";
+        return {
+          titulo: t.number, resumo, statusDoTitulo: titleStatus[t.status] ?? t.status,
+          entrada: entry ? (payStatus[entry.status] ?? entry.status) : "—",
+          parcelasPagas: `${paid.filter((p) => p.kind === "INSTALLMENT").length} de ${t.installments}`, valorPago: brl(paid.reduce((n, p) => n + p.valueCents, 0)),
+          vencidas: late.length ? { quantidade: late.length, valor: brl(late.reduce((n, p) => n + p.valueCents, 0)), maiorAtrasoDias: oldest } : null,
+          proxima: next ? { vencimento: fmtBrt(next.dueDate), valor: brl(next.valueCents) } : null,
+        };
+      }),
+    }));
+    return ok("Situação dos clientes. Diga primeiro se está EM DIA ou COM PENDÊNCIA, depois os detalhes curtos. Se houver pendência, ofereça gerar/enviar o link da cobrança (cliente_faturas).", rows);
   }
   if (name === "cliente_faturas" || name === "cliente_gerar_fatura") {
     const u = await scopedClient(a, String(i.telefone || ""));

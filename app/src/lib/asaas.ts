@@ -192,8 +192,10 @@ async function chargeTitleInner(titleId: string, cpfCnpj: string, billingType: B
   let list: { data: { id: string; invoiceUrl: string; dueDate: string; value: number }[] };
   try {
     list = installmentId
-      ? await asaas<{ data: { id: string; invoiceUrl: string; dueDate: string; value: number }[] }>(`/installments/${installmentId}/payments`)
+      ? await asaas<{ data: { id: string; invoiceUrl: string; dueDate: string; value: number }[] }>(`/installments/${installmentId}/payments?limit=100`)
       : { data: [inst as any] };
+    // O Asaas lista só 10 por padrão (as mais recentes): sem o limit, um parcelamento de 12x perdia as 2 primeiras parcelas.
+    if (installmentId && list.data.length < title.installments) throw new Error(`O Asaas devolveu ${list.data.length} de ${title.installments} parcelas.`);
   } catch (e) {
     if (installmentId) await asaas(`/installments/${installmentId}`, { method: "DELETE" }).catch(() => {});
     throw e;

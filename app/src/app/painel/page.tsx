@@ -130,7 +130,7 @@ export default async function Painel() {
                         <ul className="border-t" style={{ borderColor: "var(--line)" }}>
                           {g.rows.map((p) => (
                             <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0" style={{ borderColor: "var(--line)" }}>
-                              <div><div className="text-[14px] font-semibold">{p.kind === "ENTRY" ? "Entrada" : p.kind === "RENEWAL" ? "Renovação anual" : `Parcela ${p.number} de ${t.installments}`}</div><div className="a-faint text-xs">vence {p.dueDate.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}{p.paidAt ? ` · paga em ${p.paidAt.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}</div></div>
+                              <div><div className="text-[14px] font-semibold">{p.kind === "ENTRY" ? "Entrada" : p.kind === "RENEWAL" ? "Renovação anual" : `Parcela ${p.number} de ${t.installments}`}</div><div className="a-faint text-xs">vence {fmtBrt(p.dueDate)}{p.paidAt ? ` · paga em ${fmtBrt(p.paidAt)}` : ""}</div></div>
                               <div className="flex items-center gap-3">
                                 <span className="num text-right text-[14px] font-bold">{brl(p.valueCents + p.feeCents)}{p.feeCents > 0 && <span className="a-faint block text-[10.5px] font-medium">inclui taxa do cartão</span>}</span>
                                 <Chip tone={tone(p.status)}>{LABEL[p.status] ?? p.status}</Chip>
