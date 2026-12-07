@@ -10,6 +10,7 @@ import { dailyPayoutJob, syncPayouts } from "./sellers";
 import { diskAlertJob } from "./disk";
 import { syncPlatformFees } from "./platform";
 import { runPixAuto } from "./pix-auto";
+import { runInstallmentNotices } from "./installment-notices";
 
 const KEY = "report:state"; // { date, tries, at }
 let started = false;
@@ -31,6 +32,7 @@ async function tick() {
   await dailyRenewal().catch((e) => console.error("[renovacao]", e));
   if (new Date().getMinutes() % 5 === 0) await syncPlatformFees().catch((e) => console.error("[plataforma]", e));
   await dailyPayoutJob().catch((e) => console.error("[repasse-vendedores]", e));
+  if (new Date().getMinutes() % 30 === 0) await runInstallmentNotices().then((r) => { if (r.sent || r.errors.length) console.log("[avisos-parcela]", JSON.stringify(r)); }).catch((e) => console.error("[avisos-parcela]", e));
   if (new Date().getMinutes() % 10 === 0) await runPixAuto().catch((e) => console.error("[pix-auto]", e));
   if (new Date().getMinutes() % 15 === 0) await diskAlertJob().catch((e) => console.error("[disco]", e));
   if (new Date().getMinutes() % 5 === 0) await syncPayouts().catch((e) => console.error("[repasse-sync]", e));
