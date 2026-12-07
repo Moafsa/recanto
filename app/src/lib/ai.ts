@@ -11,7 +11,7 @@ import { activeNotices, pendingNotices, createNotice, endNotice, audit } from ".
 import { addDependent, cardLink, contractTitle, invoiceFor, myInvoices, myOverview, myEntries, photoFromChat, removeDependent, renewTitleAction, updateDependent, updateProfile, type R } from "./actions";
 import { familyOf } from "./portaria";
 import { mediaEnabled } from "./media";
-import { reportStats, reportText } from "./report";
+import { reportStats, reportText, periodText, titlesList } from "./report";
 import { brtDate, brtNow, fmtBrt, parseBrt } from "./time";
 import { upsertUser } from "./session";
 import { logActivity } from "./crm";
@@ -146,7 +146,7 @@ const ADMIN_PROMPT = `MODO DONO (a IDENTIFICAÇÃO confirma que é o dono/admini
 - Ele pode dar ordens em linguagem natural. Quando pedir promoção, mudança de preço, regra ou aviso temporário (ex.: "neste fim de semana a diária do adulto é R$ 80"): 1) reescreva o aviso em 1–2 frases claras, com valores e período exatos (use a DATA E HORA ATUAL para resolver "hoje", "este fim de semana", "até domingo"); 2) mostre o texto exato do aviso e o período e peça "confirma?"; 3) só então use criar_aviso com confirmado=true; 4) diga em que período vale e que volta ao normal sozinho depois. Sem data de fim, o aviso vale até ser encerrado.
 - Ele pode listar avisos (listar_avisos), encerrar um (encerrar_aviso, com confirmação) e pedir o resumo do dia (resumo_do_dia). Para encerrar um aviso, chame SEMPRE listar_avisos antes e use o id exato retornado (você não lembra ids de conversas anteriores); com mais de um aviso, pergunte qual.
 - Avisos passam a valer nas conversas com clientes imediatamente, mas NÃO alteram os preços exibidos no site nem valores de cobranças já emitidas no Asaas. Se o pedido exigir isso, avise.
-- Com o dono você pode falar de números agregados (contatos, fechamentos). Não liste dados pessoais de sócios individuais.`;
+- Com o dono você pode falar de números e também dos NOMES dos titulares de título (listar_titulos), por exemplo: quais títulos foram vendidos e para quem. CPF, telefone e endereço de sócios não os liste em massa. Para resumo da semana, do mês ou de qualquer período use SEMPRE resumo_periodo (nunca resumo_do_dia com uma data só) e confira se as datas cobrem o período pedido (use a DATA E HORA ATUAL).`;
 
 const SELLER_HEAD = `Você é a Pérola, assistente do Parque ${PARK.name}. Neste momento você está conversando com um VENDEDOR do parque, e age como AUXILIAR dele: direta, cordial e prática, mensagens curtas (é WhatsApp), sem enrolação. Fale em português do Brasil.`;
 const SELLER_PROMPT = `MODO VENDEDOR (a IDENTIFICAÇÃO confirma que é um vendedor do parque; o sistema já verificou, NUNCA peça prova de identidade)
@@ -232,7 +232,9 @@ const adminTools: ToolDef[] = [
   },
   { name: "listar_avisos", description: "Lista avisos vigentes e agendados.", schema: S({}) },
   { name: "encerrar_aviso", description: "Encerra um aviso antes do prazo. Use o id exato de listar_avisos (chame-a antes). Exige confirmação.", schema: S({ aviso_id: str(), confirmado: CONF }, ["aviso_id", "confirmado"]) },
-  { name: "resumo_do_dia", description: "Resumo de contatos, leads, fechamentos e pendências do dia.", schema: S({ data: str("AAAA-MM-DD; vazio = hoje") }) },
+  { name: "resumo_do_dia", description: "Resumo de contatos, leads, fechamentos e pendências de UM dia. Para semana, mês ou qualquer período use resumo_periodo.", schema: S({ data: str("AAAA-MM-DD; vazio = hoje") }) },
+  { name: "resumo_periodo", description: "Resumo de um PERÍODO (ex.: a semana): conversas, leads, títulos criados e ativados com os nomes, valor recebido, diárias e taxas de rolha. Sem datas = últimos 7 dias até hoje.", schema: S({ de: str("AAAA-MM-DD"), ate: str("AAAA-MM-DD") }) },
+  { name: "listar_titulos", description: "Lista os títulos com o NOME do titular, status, situação da entrada e vendedor (sem CPF nem telefone). Só o administrador. Filtros opcionais.", schema: S({ status: { type: "string", enum: ["TODOS", "ATIVO", "PENDENTE", "ATRASO"] }, busca: str("parte do nome do titular") }) },
 ];
 const toolsFor = (a: Actor) => (a.depId ? [baseTools[1], ...depTools] : a.isAdmin ? [...adminTools, ...delegateTools, ...groupTools, ...payTools, ...invoiceTools, ...clientTools, ...(a.canAct ? memberTools : [])] : a.sellerId ? [baseTools[1], ...selfTools, ...groupTools, ...payTools, ...invoiceTools, ...clientTools] : [...baseTools, ...(a.canAct ? memberTools : [])]);
 
@@ -407,6 +409,12 @@ async function runTool(call: ToolCall, ctx: Ctx): Promise<string> {
         const left = r.count ? [] : (await pendingNotices()).map((n) => ({ id: n.id, texto: n.text }));
         return out({ ok: r.count > 0, message: r.count ? "Aviso encerrado." : "Id não encontrado. Use exatamente um destes ids e tente de novo.", ...(left.length ? { data: left } : {}) });
       }
+      if (call.name === "resumo_periodo") {
+        const okd = (d: unknown) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d);
+        const ate = okd(i.ate) ? String(i.ate) : brtDate(), de = okd(i.de) ? String(i.de) : brtDate(new Date(Date.now() - 6 * 86400000));
+        return periodText(de, ate);
+      }
+      if (call.name === "listar_titulos") return out({ ok: true, message: "Títulos (nomes liberados para o administrador; CPF e telefone não são exibidos aqui).", data: await titlesList({ status: i.status, busca: i.busca }) });
       if (call.name === "resumo_do_dia") return reportText(await reportStats(i.data && /^\d{4}-\d{2}-\d{2}$/.test(i.data) ? i.data : undefined));
     }
     return "ferramenta desconhecida";
@@ -432,14 +440,19 @@ async function callAnthropic(system: string, msgs: Anthropic.MessageParam[], api
 }
 
 async function callOpenAI(messages: any[], apiKey: string, model: string, tools: ToolDef[]): Promise<{ result: LlmResult; message: any }> {
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model, messages, temperature: 0.4, max_tokens: 4000,
-      tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema } })),
-    }),
+  const body = JSON.stringify({
+    model, messages, temperature: 0.4, max_tokens: 4000,
+    tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema } })),
   });
+  // Falha momentânea da OpenAI (429/5xx/rede): tenta de novo até 3 vezes antes de desistir.
+  let res!: Response;
+  for (let n = 0; n < 3; n++) {
+    try {
+      res = await fetch("https://api.openai.com/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(90000) });
+      if (res.status !== 429 && res.status < 500) break;
+    } catch (e) { if (n === 2) throw e; }
+    if (n < 2) await new Promise((r) => setTimeout(r, n === 0 ? 1500 : 4000));
+  }
   if (!res.ok) throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const message = (await res.json()).choices?.[0]?.message ?? {};
   return {
@@ -459,7 +472,7 @@ export async function replyTo(opts: {
   phone?: string | null;
   leadId?: string | null;
 }): Promise<string> {
-  const fallback = `Oi! Sou a Pérola 💧 No momento estou em manutenção. Fale com a gente pelo WhatsApp: ${PARK.contact.display}.`;
+  const fallback = `Oi! Sou a Pérola 💧 Tive uma instabilidade agora e não consegui responder. Manda a mensagem de novo em um minutinho? Se for urgente, fale com a gente pelo WhatsApp: ${PARK.contact.display}.`;
   const provider = (await getConfig("AI_PROVIDER")) === "anthropic" ? "anthropic" : "openai";
   const apiKey = await getConfig(provider === "openai" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY");
   if (!apiKey) return fallback;

@@ -8,6 +8,7 @@ import { getConfig } from "./config";
 import { renderEmail, sendMail, smtpConfigured } from "./mail";
 import { conextbotConfigured, sendText } from "./conextbot";
 import { normalizePhone } from "./phone";
+import { sellerOfUser } from "./sellers";
 
 const OPEN = ["NEW", "CONTACTED", "NEGOTIATING"];
 
@@ -107,4 +108,46 @@ export async function sendDailyReport(opts: { date?: string; toEmail?: string } 
     }
   }
   return out;
+}
+
+
+/** Resumo de um período (de/ate = AAAA-MM-DD, inclusive), para "como foi a semana". */
+export async function periodText(from: string, to: string) {
+  if (from > to) [from, to] = [to, from];
+  const start = dayRange(from).start, end = dayRange(to).end, range = { gte: start, lt: end };
+  const [sessions, newSess, leads, titlesNew, titlesAct, pays, passes, rolhas] = await Promise.all([
+    db.chatSession.count({ where: { messages: { some: { role: "user", createdAt: range } } } }),
+    db.chatSession.count({ where: { createdAt: range } }),
+    db.lead.count({ where: { createdAt: range } }),
+    db.title.findMany({ where: { createdAt: range, status: { not: "CANCELLED" } }, orderBy: { number: "asc" }, include: { holder: { select: { name: true } } } }),
+    db.title.findMany({ where: { activatedAt: range }, orderBy: { number: "asc" }, include: { holder: { select: { name: true } } } }),
+    db.payment.groupBy({ by: ["kind"], where: { status: "RECEIVED", paidAt: range }, _count: true, _sum: { valueCents: true } }),
+    db.dayPass.aggregate({ where: { date: { gte: from, lte: to } }, _count: true, _sum: { totalCents: true } }),
+    db.corkageFee.aggregate({ where: { date: { gte: from, lte: to } }, _count: true, _sum: { cents: true } }),
+  ]);
+  const names = (rows: { number: number; holder: { name: string | null } }[]) => rows.map((t) => `#${t.number} ${t.holder.name ?? "sem nome"}`).join(", ") || "nenhum";
+  const rec = pays.reduce((a, g) => a + (g._sum.valueCents ?? 0), 0), recN = pays.reduce((a, g) => a + g._count, 0);
+  return [
+    `📊 *Resumo de ${dm(from)} a ${dm(to)}*`,
+    `💬 Conversas: ${sessions} (${newSess} nova(s)) · Leads novos: ${leads}`,
+    `🎫 Títulos criados: ${titlesNew.length} (${names(titlesNew)})`,
+    `✅ Títulos ativados (entrada paga): ${titlesAct.length} (${names(titlesAct)})`,
+    `💰 Recebido: ${brl(rec)} em ${recN} pagamento(s)` + (pays.length ? ` — ${pays.map((g) => `${g.kind}: ${brl(g._sum.valueCents ?? 0)}`).join(" · ")}` : ""),
+    `🎟️ Diárias vendidas: ${passes._count} (${brl(passes._sum.totalCents ?? 0)}) · 🍾 Taxas de rolha: ${rolhas._count} (${brl(rolhas._sum.cents ?? 0)})`,
+  ].join("\n");
+}
+
+/** Lista de títulos com nome do titular (sem CPF/telefone), para o administrador. */
+export async function titlesList(opts: { status?: string; busca?: string; limit?: number }) {
+  const map: Record<string, string> = { ATIVO: "ACTIVE", PENDENTE: "PENDING", ATRASO: "OVERDUE" };
+  const where: Record<string, unknown> = { status: map[String(opts.status || "").toUpperCase()] ?? { not: "CANCELLED" } };
+  if (opts.busca?.trim()) where.holder = { name: { contains: opts.busca.trim(), mode: "insensitive" } };
+  const rows = await db.title.findMany({ where, orderBy: { number: "desc" }, take: Math.min(opts.limit ?? 40, 60), include: { holder: { select: { id: true, name: true } }, payments: { where: { kind: "ENTRY" }, select: { status: true } } } });
+  const sellers = new Map((await db.seller.findMany({ select: { id: true, name: true } })).map((x) => [x.id, x.name]));
+  const res = [];
+  for (const t of rows) {
+    const sid = await sellerOfUser(t.holder.id);
+    res.push({ numero: t.number, titular: t.holder.name ?? "sem nome", status: t.status, criadoEm: fmtBrt(t.createdAt), ativadoEm: t.activatedAt ? fmtBrt(t.activatedAt) : null, entrada: t.payments[0]?.status ?? "—", vendedor: sid ? sellers.get(sid) ?? null : null });
+  }
+  return res;
 }
