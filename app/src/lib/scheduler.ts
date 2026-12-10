@@ -35,7 +35,7 @@ async function tick() {
   if (new Date().getMinutes() % 30 === 0) await runInstallmentNotices().then((r) => { if (r.sent || r.errors.length) console.log("[avisos-parcela]", JSON.stringify(r)); }).catch((e) => console.error("[avisos-parcela]", e));
   if (new Date().getMinutes() % 10 === 0) await runPixAuto().catch((e) => console.error("[pix-auto]", e));
   if (new Date().getMinutes() % 15 === 0) await diskAlertJob().catch((e) => console.error("[disco]", e));
-  if (new Date().getMinutes() % 5 === 0) await syncPayouts().catch((e) => console.error("[repasse-sync]", e));
+  if (new Date().getMinutes() % 5 === 0) { await syncPayouts().catch((e) => console.error("[repasse-sync]", e)); await (await import("./manual-pix")).syncManualPix().catch((e) => console.error("[pix-avulso-sync]", e)); }
   if ((await getConfig("REPORT_ENABLED")) === "false") return;
   const hour = Number(await getConfig("REPORT_HOUR")) || 19;
   const now = new Date();

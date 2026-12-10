@@ -9,6 +9,8 @@ import { PERIODS, STAGES, emptyStat, periodStart, sellerStats } from "@/lib/sell
 import Link from "next/link";
 import { Chip, Empty, PageHeader } from "../ui";
 import { Sellers, type SellerRow, type PayoutRow } from "./sellers-ui";
+import { ManualPix, type ManualPixRow } from "./manual-pix";
+import { MANUAL_PIX_MAX_CENTS } from "@/lib/manual-pix";
 import { PlatformCard } from "./platform-card";
 import { platformAccount, platformSettings, splitPercent, syncPlatformFees } from "@/lib/platform";
 
@@ -33,6 +35,8 @@ export default async function Vendedores({ searchParams }: { searchParams: Promi
     db.payout.findMany({ orderBy: { createdAt: "desc" }, take: 30, include: { seller: { select: { name: true } } } }),
     payoutEnabled(), payoutHour(), getConfig("APP_URL"),
   ]);
+  const mpx = await db.manualPix.findMany({ orderBy: { createdAt: "desc" }, take: 15 });
+  const mpRows: ManualPixRow[] = mpx.map((m) => ({ id: m.id, amount: m.amountCents, key: m.pixKey.includes("@") ? m.pixKey : m.pixKey.length > 6 ? m.pixKey.slice(0, 3) + "…" + m.pixKey.slice(-3) : m.pixKey, type: m.pixKeyType, note: m.note ?? "", status: m.status, at: fmtBrt(m.createdAt, true), by: m.byName ?? "", error: m.error ?? "" }));
   await syncPlatformFees().catch((e) => console.error("[plataforma]", e));
   const acc = await platformAccount(), cfg = await platformSettings();
   const platItems = acc ? await db.commission.findMany({ where: { sellerId: acc.id }, orderBy: { createdAt: "desc" }, take: 30 }) : [];
@@ -69,6 +73,7 @@ export default async function Vendedores({ searchParams }: { searchParams: Promi
                 <td className="num px-2 py-3 text-right">{st.titles}</td><td className="num px-2 py-3 text-right">{st.renewals}</td><td className="num px-2 py-3 text-right">{st.dailies}</td>
                 <td className="num px-2 py-3 text-right">{brl(st.titlesBase + st.renewalsBase + st.dailiesBase)}</td><td className="num px-2 py-3 text-right font-bold">{brl(st.commission)}</td></tr>); })}</tbody></table>)}
       </div>
+      <div className="mt-6"><ManualPix rows={mpRows} max={MANUAL_PIX_MAX_CENTS} /></div>
       <Sellers sellers={rows} payouts={pays} enabled={enabled} hour={hour} />
       <PlatformCard p={platform} />
       <h2 className="a-h mb-3 mt-10">Comissões recentes</h2>

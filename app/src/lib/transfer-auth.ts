@@ -10,6 +10,14 @@ export async function decideTransfer(body: any): Promise<Decision> {
   if (body?.type !== "TRANSFER" || !body.transfer?.id) return no("Operação não reconhecida pelo sistema");
   const t = body.transfer as { id: string; value?: number; operationType?: string; bankAccount?: { pixAddressKey?: string | null } | null };
   if (t.operationType !== "PIX") return no("Só repasses por PIX são autorizados pelo sistema");
+  const mp = await db.manualPix.findFirst({ where: { asaasId: String(t.id) } });
+  if (mp) { // PIX avulso criado por um administrador neste sistema
+    if (mp.status !== "AWAITING" && mp.status !== "PROCESSING") return no("PIX avulso não está aguardando pagamento");
+    if (typeof t.value !== "number" || Math.round(t.value * 100) !== mp.amountCents) return no("Valor diferente do PIX avulso registrado");
+    const k = t.bankAccount?.pixAddressKey;
+    if (k && norm(k) !== norm(mp.pixKey)) return no("Chave PIX diferente da registrada");
+    return { status: "APPROVED" };
+  }
   const p = await db.payout.findFirst({ where: { asaasId: String(t.id) }, include: { commissions: { select: { amountCents: true, status: true } }, seller: { select: { pixKey: true } } } });
   if (!p) return no("Transferência não encontrada no sistema");
   if (p.status !== "AWAITING" && p.status !== "PROCESSING") return no("Repasse não está aguardando pagamento");

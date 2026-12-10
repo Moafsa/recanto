@@ -576,3 +576,21 @@ model PixAuthorization {
   @@index([titleId])
   @@index([customerId])
 }
+
+// PIX avulso enviado por um administrador para qualquer chave (fora das comissões de vendedor). Valor em centavos.
+// status: AWAITING (criado no Asaas, ainda não pago) | SENT | FAILED | UNKNOWN (sem resposta do Asaas: conferir lá antes de reenviar)
+model ManualPix {
+  id          String   @id @default(cuid())
+  amountCents Int
+  pixKey      String
+  pixKeyType  String
+  note        String?
+  status      String   @default("PROCESSING")
+  asaasId     String?
+  error       String?
+  byUserId    String?
+  byName      String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}

@@ -238,6 +238,8 @@ export async function resolvePayout(payoutId: string, sent: boolean) {
 export async function applyTransferWebhook(event: string, transfer: { id?: string; externalReference?: string; failReason?: string | null }) {
   const st = event === "TRANSFER_DONE" ? "DONE" : event === "TRANSFER_FAILED" ? "FAILED" : event === "TRANSFER_CANCELLED" ? "CANCELLED" : null;
   if (!st) return;
+  const mp = await db.manualPix.findFirst({ where: { OR: [transfer.id ? { asaasId: transfer.id } : { id: "§" }, transfer.externalReference ? { id: transfer.externalReference } : { id: "§" }] } });
+  if (mp) { await (await import("./manual-pix")).settleManualPix(mp.id, st, transfer.failReason); return; }
   const p = await db.payout.findFirst({ where: { OR: [transfer.id ? { asaasId: transfer.id } : { id: "§" }, transfer.externalReference ? { id: transfer.externalReference } : { id: "§" }] } });
   if (!p || p.status === "FAILED") return;
   if (st !== "DONE") await db.commission.updateMany({ where: { payoutId: p.id, status: "PAID" }, data: { status: "PAYING" } }); // falhou depois de marcado pago
