@@ -12,6 +12,7 @@ export type CfgDef = {
 export const CFG: CfgDef[] = [
   { key: "APP_URL", group: "geral", label: "Endereço do site (URL)", help: "Ex.: https://www.recantodalagoa.com.br — usado nos webhooks e no login Google.", env: "APP_URL", default: "http://localhost:3000" },
 
+  { key: "AI_ENABLED", group: "ia", label: "Pérola (atendimento automático)", help: "Desligado: a Pérola não responde no WhatsApp nem no site, o chat some do site e o follow-up de vendas para. As mensagens continuam chegando na caixa de entrada para a equipe responder.", env: "AI_ENABLED", default: "true", options: [{ value: "true", label: "Ligada" }, { value: "false", label: "Desligada" }] },
   { key: "AI_PROVIDER", group: "ia", label: "Provedor de IA", env: "AI_PROVIDER", default: "openai", options: [{ value: "openai", label: "OpenAI (ChatGPT)" }, { value: "anthropic", label: "Anthropic (Claude)" }] },
   { key: "AI_MEDIA_ENABLED", group: "ia", label: "Entender áudios e fotos", help: "Ligado: a Pérola ouve áudios (transcrição) e vê fotos enviadas no WhatsApp. O conteúdo é enviado ao provedor de IA. O áudio exige a chave da OpenAI.", env: "AI_MEDIA_ENABLED", default: "true", options: [{ value: "true", label: "Ligado" }, { value: "false", label: "Desligado" }] },
   { key: "OPENAI_API_KEY", group: "ia", label: "Chave da OpenAI", help: "Começa com sk-… (platform.openai.com/api-keys)", secret: true, env: "OPENAI_API_KEY" },
@@ -115,3 +116,6 @@ export async function listConfig() {
 export async function asaasBase() {
   return (await getConfig("ASAAS_ENV")) === "production" ? "https://api.asaas.com/v3" : "https://sandbox.asaas.com/api/v3";
 }
+
+/** Chave geral da Pérola (Integrações → IA). */
+export const aiEnabled = async () => (await getConfig("AI_ENABLED")) !== "false";

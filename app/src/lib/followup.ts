@@ -4,7 +4,7 @@
 // Passada a janela, vira tarefa para a equipe (texto livre não é mais permitido; só template aprovado).
 import Anthropic from "@anthropic-ai/sdk";
 import { db, promoSlots } from "./db";
-import { getConfig } from "./config";
+import { getConfig, aiEnabled } from "./config";
 import { logActivity } from "./crm";
 import { sendText, sendTemplate, templateStatus } from "./conextbot";
 import { brtHour } from "./time";
@@ -56,7 +56,7 @@ Regras: não invente preço, prazo, bônus ou desconto; não inclua links; não 
 
 export async function runFollowUps(): Promise<{ sent: number; tasks: number }> {
   const res = { sent: 0, tasks: 0 };
-  if (running || (await getConfig("FOLLOWUP_ENABLED")) === "false") return res;
+  if (running || !(await aiEnabled()) || (await getConfig("FOLLOWUP_ENABLED")) === "false") return res;
   running = true;
   try {
     const now = Date.now();

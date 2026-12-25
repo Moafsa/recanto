@@ -19,6 +19,7 @@ import { activeTemplate, missingForContract, renderContract } from "@/lib/contra
 import { validity } from "@/lib/renewal";
 import { cardGross, renewalPriceCents } from "@/lib/asaas";
 import { fmtBrt } from "@/lib/time";
+import { aiEnabled } from "@/lib/config";
 import { ChevronDown } from "lucide-react";
 import { addMonths } from "@/lib/titles";
 
@@ -174,7 +175,7 @@ export default async function Painel() {
             )}
           </Collapse>
         </div>
-        <aside className="lg:sticky lg:top-20 lg:self-start"><ChatWidget embedded /></aside>
+        <aside className="lg:sticky lg:top-20 lg:self-start">{(await aiEnabled()) ? <ChatWidget embedded /> : <a href={`https://wa.me/${PARK.contact.phone}`} className="block rounded-3xl border border-white/15 p-6 text-center text-sm">Precisa de ajuda? Chame no WhatsApp {PARK.contact.display}.</a>}</aside>
       </main>
     </div>
   );

@@ -4,12 +4,14 @@ import SmoothScroll from "@/components/SmoothScroll";
 import { Gallery, HorizontalReel, LagoaBand } from "@/components/Gallery";
 import ChatWidget from "@/components/ChatWidget";
 import { getPrices } from "@/lib/tickets";
+import { aiEnabled } from "@/lib/config";
 import { Marquee, Manifesto, Attractions, Stats, Membership, Hours, Location, FAQ, LeadForm, Footer } from "@/components/Sections";
 
 // os preços dos ingressos são editáveis no painel: a página é montada a cada acesso
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
+  const ai = await aiEnabled();
   const prices = await getPrices();
   return (
     <main>
@@ -29,7 +31,7 @@ export default async function Home() {
       <FAQ prices={prices} />
       <LeadForm />
       <Footer />
-      <ChatWidget />
+      {ai && <ChatWidget />}
     </main>
   );
 }

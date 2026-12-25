@@ -1,6 +1,6 @@
 // Pérola: assistente única para site, painel do sócio e WhatsApp.
 import Anthropic from "@anthropic-ai/sdk";
-import { getConfig } from "./config";
+import { getConfig, aiEnabled } from "./config";
 import { db, promoSlots } from "./db";
 import { PARK, TITLE_PLAN, HOURS, KIDS, brl } from "./park";
 import { getPrices } from "./tickets";
@@ -596,7 +596,7 @@ export async function saveIncoming(opts: { channel: Channel; externalId: string;
 /** Gera e grava a resposta para tudo que o cliente mandou até agora. `stale` = chegou mensagem nova durante a geração (descarta). */
 export async function answerSession(sessionId: string, phone?: string | null): Promise<{ reply: string | null; stale?: boolean }> {
   const session = await db.chatSession.findUnique({ where: { id: sessionId } });
-  if (!session || session.humanTakeover) return { reply: null };
+  if (!session || session.humanTakeover || !(await aiEnabled())) return { reply: null };
   const lastUser = () => db.chatMessage.findFirst({ where: { sessionId, role: "user" }, orderBy: { createdAt: "desc" }, select: { id: true } });
   const before = await lastUser();
   const reply = await replyTo({ sessionId, channel: session.channel as Channel, userId: session.userId, phone: phone ?? session.externalId, leadId: session.leadId });
@@ -617,6 +617,8 @@ export async function chat(opts: {
   const session = await openSession(opts);
   await db.chatMessage.create({ data: { sessionId: session.id, role: "user", content: opts.message } });
   if (session.humanTakeover) return { reply: null, sessionId: session.id };
+  // Pérola desligada: a mensagem fica na caixa de entrada; o aviso não é gravado como resposta dela.
+  if (!(await aiEnabled())) return { reply: `O atendimento automático está desligado. Chame a gente no WhatsApp ${PARK.contact.display}.`, sessionId: session.id };
 
   // Identidade SEMPRE vem do login (site) ou do telefone verificado pelo webhook (WhatsApp), nunca do texto.
   const userId = opts.userId ?? session.userId ?? null;
