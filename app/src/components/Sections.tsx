@@ -301,8 +301,8 @@ const faqsOf = (prices: TicketPrices): [string, string][] => [
   ["Quanto paga a criança?", `${KIDS.price} O valor está na tabela de diárias.`],
   ["Criança de fralda pode entrar na piscina?", `${KIDS.diaper}`],
   ["Posso levar bebida?", `Pode, com taxa de rolha de ${brl(prices.corkage)} por família ou grupo, aplicada apenas a quem levar as próprias bebidas.`],
-  ["O camping é aberto a todos?", "O uso regular é exclusivo para sócios (R$ 20 por pessoa/dia). Grupos como empresas, igrejas, associações e escoteiros podem locar, com envio prévio da lista de participantes. Fale com a Chaiane: (54) 99687-0742."],
-  ["Como faço orçamento do salão de festas?", `O salão comporta até 120 pessoas sentadas. Os valores são sob orçamento com a ${PARK.events.name}: ${PARK.events.display}.`],
+  ["O camping é aberto a todos?", `O uso regular é exclusivo para sócios (R$ 20 por pessoa/dia). Grupos como empresas, igrejas, associações e escoteiros podem locar, com envio prévio da lista de participantes. Fale com o ${PARK.events.name}: ${PARK.events.display}.`],
+  ["Como faço orçamento do salão de festas?", `O salão comporta até 120 pessoas sentadas. Os valores são sob orçamento com o ${PARK.events.name}: ${PARK.events.display}.`],
 ];
 export function FAQ({ prices }: { prices: TicketPrices }) {
   const faqs = faqsOf(prices);

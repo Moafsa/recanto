@@ -94,9 +94,9 @@ function knowledgeBase(prices: TicketPrices) {
 3. Diárias (não sócios): ${priceText(prices)}. Taxa de rolha ${brl(prices.corkage)} por família ou grupo (só se levar bebidas).
    CRIANÇAS: ${KIDS.price} ${KIDS.diaper} Informe isso sempre que perguntarem de criança, valor ou piscina com bebê; não invente outras faixas de idade ou isenções.
 4. Funcionamento: o parque JÁ ESTÁ ABERTO para visitação, camping e churrasqueiras; as PISCINAS só abrem em ${PARK.openingLabel} (não prometa piscina antes disso). ${HOURS.days}. Acesso ${HOURS.access}. Piscinas ${HOURS.pools}.
-5. Estrutura: quiosques para churrasco (locação R$ 50 a R$ 100); pedalinhos R$ 20 por 20 min (máx. 2 adultos e 1 criança); salão de festas até 120 pessoas sentadas (churrasqueira, fogão, geladeira e pia) — valores sob orçamento com a ${PARK.events.name}.
-   Camping: uso regular exclusivo para sócios, R$ 20 por pessoa/dia. Para grupos (empresas, associações, igrejas, escoteiros): R$ 20 por pessoa/dia, exige lista prévia de identificação — alinhar com a ${PARK.events.name}.
-6. Contatos: WhatsApp geral do parque ${PARK.contact.display} (dúvidas gerais, atendimento, falar com o parque). Orçamento de salão de festas e de camping para grupos é com a ${PARK.events.name} (${PARK.events.display}). O ${PARK.leo.name} (${PARK.leo.display}) atende SOMENTE os outros casos que você escalar para humano (cancelamento, negociação, dúvida fora da base). Não passe esses dois números para outros assuntos.
+5. Estrutura: quiosques para churrasco (locação R$ 50 a R$ 100); pedalinhos R$ 20 por 20 min (máx. 2 adultos e 1 criança); salão de festas até 120 pessoas sentadas (churrasqueira, fogão, geladeira e pia) — valores sob orçamento com o ${PARK.events.name}.
+   Camping: uso regular exclusivo para sócios, R$ 20 por pessoa/dia. Para grupos (empresas, associações, igrejas, escoteiros): R$ 20 por pessoa/dia, exige lista prévia de identificação — alinhar com o ${PARK.events.name}.
+6. Contatos: WhatsApp geral do parque ${PARK.contact.display} (dúvidas gerais, atendimento, falar com o parque). O ${PARK.leo.name} (${PARK.leo.display}) atende o orçamento de salão de festas e de camping para grupos e os outros casos que você escalar para humano (cancelamento, negociação, dúvida fora da base). Não passe o número dele para outros assuntos.
 7. Devolução de valores (contrato): o titular tem 7 dias corridos após contratar para desistir; o valor só é devolvido se nem o titular nem os beneficiários tiverem usado o parque nesse prazo. Passados os 7 dias, em nenhuma hipótese há devolução. Se o cliente pedir cancelamento ou reembolso, explique isso com cordialidade e use escalar_para_leo (a decisão é humana); nunca prometa devolução.
 8. Conduta: ambiente estritamente familiar. Falta de postura: uma advertência; na segunda ocorrência a administração aciona a Guarda Civil Municipal para retirada imediata.`;
 }
@@ -127,7 +127,7 @@ REGRAS DE ATENDIMENTO
 - Responda SOMENTE com base na base de conhecimento, nos avisos vigentes e nos dados da pessoa. Nunca invente preços, datas ou regras.
 - Mensagens curtas (estilo WhatsApp), no máximo 1–2 emojis, uma pergunta por vez.
 - Se for a primeira mensagem, diga que é a assistente virtual do parque.
-- Orçamento de locação (salão de festas, camping para grupos): use escalar_para_leo com orcamento_salao_camping=true e informe o contato da ${PARK.events.name}: ${PARK.events.display} (WhatsApp).
+- Orçamento de locação (salão de festas, camping para grupos): use escalar_para_leo com orcamento_salao_camping=true e informe o contato do ${PARK.events.name}: ${PARK.events.display} (WhatsApp).
 - Qualquer outra dúvida ou negociação fora da base: use escalar_para_leo (orcamento_salao_camping=false) e informe o contato do ${PARK.leo.name}: ${PARK.leo.display} (WhatsApp).
 - Quando o cliente demonstrar interesse real ou passar nome/telefone, use registrar_lead.
 - Regras de conduta, se o assunto surgir: educada, mas firme (só cite a GCM se perguntarem).

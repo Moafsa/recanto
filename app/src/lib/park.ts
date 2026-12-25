@@ -16,7 +16,7 @@ export const PARK = {
   // contato geral do parque (site, e-mails, dúvidas; é onde a Pérola atende)
   contact: { phone: "5554993622794", display: "(54) 99362-2794" },
   // orçamento de salão de festas e de camping para grupos
-  events: { name: "Chaiane", phone: "5554996870742", display: "(54) 99687-0742" },
+  events: { name: "Leo", phone: "5554991239491", display: "(54) 99123-9491" },
   // demais casos que a Pérola passa para uma pessoa (cancelamento, negociação, dúvidas fora da base)
   leo: { name: "Leo", phone: "5554991239491", display: "(54) 99123-9491" },
   openingDate: "2026-12-05",
